@@ -24626,7 +24626,7 @@ function App(){
           {tab==="daily_report"&&<DailyReportTab data={data} vehicles={vehicles} fleet={fleet} maintenance={maintenance}/>}
           {tab==="inventory"&&<BtInventoryTab data={data} sb={sb} store="bt" vehicles={vehicles} maintenance={maintenance} onCancel={cancelReservation}/>}
           {tab==="board"&&<BtAnnouncementBoard sb={sb}/>}
-          {tab==="accident"&&<BtAccidentTab sb={sb} vehicles={vehicles}/>}
+          {tab==="accident"&&<BtAccidentTab sb={sb} vehicles={vehicles} staff={staff}/>}
           {tab==="lic_send"&&<div style={{padding:"12px",maxWidth:720,margin:"0 auto"}}><h2 style={{fontSize:16,fontWeight:800,margin:"4px 0 8px"}}>🪪 免許証チェックリスト</h2><LicenseSendListBT sb={sb}/></div>}
           {tab==="jalan_tmpl"&&<div style={{padding:"12px",maxWidth:720,margin:"0 auto"}}><h2 style={{fontSize:16,fontWeight:800,margin:"4px 0 8px"}}>📧 HDM送信テンプレ</h2>{(typeof JalanTemplateList!=="undefined")?React.createElement(JalanTemplateList,{sb:sb}):<div style={{padding:20,color:"#b91c1c",fontSize:13}}>テンプレの読み込みに失敗しました。ページを再読み込みしてください。</div>}</div>}
           {tab==="kpi"&&<KpiTab store="tkm" data={data} vehicles={vehicles} fleet={fleet}/>}
@@ -25100,7 +25100,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.608-BT";
+const APP_VERSION="v1.0.609-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -26455,17 +26455,26 @@ function BtAccidentPhotos({files}){
   if(!urls)return <button onClick={async()=>{setErr("");try{const out=[];for(const f of imgs){const r=await btAccFetch({action:"image",file_id:f.id});if(r.ok)out.push(URL.createObjectURL(await r.blob()));}setUrls(out);if(!out.length)setErr("写真を開けませんでした");}catch(e){setErr(e.message||String(e));}}} style={{fontSize:12,padding:"4px 10px",borderRadius:6,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700}}>📷 写真を見る（{imgs.length}枚）</button>;
   return <div style={{display:"flex",flexWrap:"wrap",gap:6}}>{urls.map((u,i)=><a key={i} href={u} target="_blank" rel="noopener"><img src={u} style={{width:96,height:96,objectFit:"cover",borderRadius:6,border:"1px solid #e2e8f0"}}/></a>)}{err&&<span style={{color:"#b91c1c",fontSize:11}}>{err}</span>}</div>;
 }
-function BtAccidentTab({sb,vehicles}){
+// 案件（担当・修理・保険/請求）：人が書く表 bt_accident_cases。1回の操作で1項目だけ書く。Slack 取込はこの表に書かない
+const BT_ACC_REPAIR=["未着手","見積中","修理中","修理完了","修理しない"];
+const BT_ACC_INS=["未確認","不要","対応中","完了"];
+const btAccDone=c=>!!c&&(c.repair_status==="修理完了"||c.repair_status==="修理しない")&&(c.insurance_status==="不要"||c.insurance_status==="完了")&&(c.repair_cost!=null||c.repair_status==="修理しない");
+function BtAccidentTab({sb,vehicles,staff}){
   const [rows,setRows]=React.useState(null);
   const [resv,setResv]=React.useState({});
   const [msg,setMsg]=React.useState("Slackから取り込み中…");
   const [open,setOpen]=React.useState({});
+  const [cases,setCases]=React.useState({});
+  const [onlyOpen,setOnlyOpen]=React.useState(false);
+  const [saving,setSaving]=React.useState("");
+  const [caseErr,setCaseErr]=React.useState({});
   const load=React.useCallback(async()=>{
     const{data:a,error}=await sb.from("bt_accident_reports").select("*").eq("deleted",false).order("posted_at",{ascending:false}).limit(1000);
     if(error){setMsg("読み込めませんでした: "+error.message);return;}
     const{data:rp}=await sb.from("bt_accident_replies").select("parent_ts,slack_ts,text_raw,files,posted_at").eq("deleted",false).order("posted_at",{ascending:true}).limit(5000);
     const g={};(rp||[]).forEach(x=>{(g[x.parent_ts]=g[x.parent_ts]||[]).push(x);});
     setRows((a||[]).map(r=>({...r,_replies:g[r.slack_ts]||[]})));
+    const{data:cs}=await sb.from("bt_accident_cases").select("*").limit(5000);const cm={};(cs||[]).forEach(c=>{cm[c.id]=c;});setCases(cm);
     const ids=[...new Set((a||[]).map(r=>r.reservation_id).filter(Boolean))];
     if(ids.length){const{data:rv}=await sb.from("bt_reservations").select("id,name,insurance").in("id",ids);const m={};(rv||[]).forEach(x=>{m[x.id]=x;});setResv(m);}
   },[sb]);
@@ -26473,27 +26482,58 @@ function BtAccidentTab({sb,vehicles}){
     try{const r=await btAccFetch({action:"sync"});const j=await r.json().catch(()=>({}));if(on)setMsg(j&&j.ok?"":"Slackの取り込みに失敗しました（表示は前回までの記録です）"+(j&&j.failed?"："+j.failed+"件":"")+(j&&j.error?"："+j.error:""));}catch(e){if(on)setMsg("Slackの取り込みに失敗しました（表示は前回までの記録です）："+(e.message||e));}
     if(on)await load();
   })();return()=>{on=false;};},[sb,load]);
+  const setCase=async(id,field,val)=>{
+    setSaving(id+field);setCaseErr(x=>({...x,[id]:""}));let ok=false;
+    try{
+      let{data,error}=await sb.from("bt_accident_cases").update({[field]:val}).eq("id",id).select("*");
+      if(!error&&(!data||!data.length)){const ins=await sb.from("bt_accident_cases").insert({id,[field]:val}).select("*");data=ins.data;error=ins.error;
+        if(error&&error.code==="23505"){const u2=await sb.from("bt_accident_cases").update({[field]:val}).eq("id",id).select("*");data=u2.data;error=u2.error;}}
+      if(error)throw error;
+      if(data&&data[0])setCases(c=>({...c,[id]:data[0]}));
+      ok=true;
+    }catch(e){setCaseErr(x=>({...x,[id]:"保存できませんでした（元に戻しました）："+(e.message||e)}));}
+    setSaving("");return ok;
+  };
   const vByCode=React.useMemo(()=>{const m={};(vehicles||[]).forEach(v=>{m[v.code]=v;});return m;},[vehicles]);
   const list=rows||[];
   // 同じ予約で何回目の事故か（投稿順）
   const seq=React.useMemo(()=>{const c={},o={};[...list].sort((a,b)=>String(a.posted_at).localeCompare(String(b.posted_at))).forEach(r=>{if(!r.reservation_id)return;c[r.reservation_id]=(c[r.reservation_id]||0)+1;o[r.slack_ts]=c[r.reservation_id];});return o;},[list]);
   const monthKey=r=>String(r.occurred_on||new Date(new Date(r.posted_at).getTime()+9*3600e3).toISOString().slice(0,10)).slice(0,7);
-  const byMonth=React.useMemo(()=>{const m={};list.forEach(r=>{const k=monthKey(r);m[k]=(m[k]||0)+1;});return Object.entries(m).sort((a,b)=>b[0].localeCompare(a[0]));},[list]);
+  // サマリ（月別／年別）：件数・修理費・クラス統計。詳細はその月（年）を開いて見る。クラス＝車両マスタの type
+  const [mode,setMode]=React.useState("月");
+  const [openG,setOpenG]=React.useState({});
+  const clsOf=r=>{const v=r.vehicle_code&&vByCode[r.vehicle_code];return (v&&v.type)||"不明";};
+  const groups=React.useMemo(()=>{const m={};list.forEach(r=>{const mk=monthKey(r);const k=mode==="年"?mk.slice(0,4):mk;const g=m[k]=m[k]||{k,items:[],cost:0,noCost:0,stop:0,cls:{},act:0};if(!btAccDone(cases[r.id]))g.act++;if(onlyOpen&&btAccDone(cases[r.id]))return;g.items.push(r);const cs=cases[r.id]||{};if(cs.repair_cost!=null)g.cost+=cs.repair_cost;else if(cs.repair_status!=="修理しない")g.noCost++;if(r.stop_sale==="する")g.stop++;const c=clsOf(r);const cc=g.cls[c]=g.cls[c]||{n:0,cost:0};cc.n++;cc.cost+=cs.repair_cost||0;});return Object.values(m).filter(g=>g.items.length).sort((a,b)=>b.k.localeCompare(a.k));},[list,mode,vByCode,cases,onlyOpen]);
+  const nActive=list.filter(r=>!btAccDone(cases[r.id])).length;
   const thisMonth=new Date(Date.now()+9*3600e3).toISOString().slice(0,7);
+  const nThisMonth=list.filter(r=>monthKey(r)===thisMonth).length;
+  const yen=n=>"¥"+Number(n||0).toLocaleString();
   const fmtD=s=>{if(!s)return"";const p=String(s).slice(0,10).split("-");return Number(p[1])+"/"+Number(p[2]);};
   const Row=({k,v})=><div style={{display:"flex",gap:8,fontSize:13,lineHeight:1.5}}><div style={{width:84,flexShrink:0,color:"#64748b"}}>{k}</div><div style={{flex:1,minWidth:0,wordBreak:"break-word"}}>{v||<span style={{color:"#cbd5e1"}}>—</span>}</div></div>;
   return <div style={{maxWidth:760,margin:"0 auto",padding:"4px 0 24px"}}>
     <h2 style={{fontSize:16,fontWeight:800,margin:"4px 0 8px"}}>🚨 事故</h2>
     <div style={{display:"flex",gap:8,marginBottom:8}}>
-      <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>今月</div><div style={{fontSize:22,fontWeight:900}}>{(byMonth.find(x=>x[0]===thisMonth)||[0,0])[1]}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
+      <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>今月</div><div style={{fontSize:22,fontWeight:900}}>{nThisMonth}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
+      <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>対応中</div><div style={{fontSize:22,fontWeight:900,color:nActive?"#b45309":"#16a34a"}}>{nActive}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
       <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>累計</div><div style={{fontSize:22,fontWeight:900}}>{list.length}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
     </div>
-    {byMonth.length>0&&<div style={{fontSize:12,color:"#475569",marginBottom:10}}>{byMonth.map(([k,n])=>Number(k.slice(5))+"月 "+n+"件").join("　")}</div>}
+    {list.length>0&&<div style={{display:"flex",gap:6,marginBottom:8}}>{["月","年"].map(x=><button key={x} onClick={()=>{setMode(x);setOpenG({});}} style={{fontSize:12,fontWeight:800,padding:"4px 14px",borderRadius:16,border:"1px solid "+(mode===x?"#1e293b":"#cbd5e1"),background:mode===x?"#1e293b":"#fff",color:mode===x?"#fff":"#334155"}}>{x}別</button>)}<button onClick={()=>setOnlyOpen(v=>!v)} style={{marginLeft:"auto",fontSize:12,fontWeight:800,padding:"4px 14px",borderRadius:16,border:"1px solid "+(onlyOpen?"#b45309":"#cbd5e1"),background:onlyOpen?"#b45309":"#fff",color:onlyOpen?"#fff":"#334155"}}>対応中のみ</button></div>}
     {msg&&<div style={{fontSize:12,color:msg.indexOf("失敗")>=0||msg.indexOf("読み込めません")>=0?"#b91c1c":"#64748b",marginBottom:8}}>{msg}</div>}
     {rows&&!list.length&&<div style={{padding:24,textAlign:"center",color:"#94a3b8",fontSize:13}}>事故の記録はまだありません</div>}
-    {list.map(r=>{
+    {groups.map((g,gi)=>{const isOpen=openG[g.k]!==undefined?openG[g.k]:gi===0;return <div key={g.k} style={{marginBottom:10}}>
+      <button onClick={()=>setOpenG(o=>({...o,[g.k]:!isOpen}))} style={{width:"100%",textAlign:"left",background:"#f8fafc",border:"1px solid #cbd5e1",borderRadius:10,padding:"10px 12px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:isOpen?6:0}}>
+        <span style={{fontSize:15,fontWeight:900}}>{g.k.slice(0,4)}年{g.k.length>4?Number(g.k.slice(5))+"月":""}</span>
+        <span style={{fontSize:14,fontWeight:800}}>{g.items.length}件</span>
+        <span style={{fontSize:13,fontWeight:700}}>修理費 {yen(g.cost)}</span>
+        {g.noCost>0&&<span style={{fontSize:12,fontWeight:700,color:"#b91c1c"}}>修理費未入力 {g.noCost}件</span>}
+        {g.act>0&&<span style={{fontSize:12,fontWeight:700,color:"#b45309"}}>対応中 {g.act}件</span>}
+        {g.stop>0&&<span style={{fontSize:12,color:"#b91c1c"}}>売り止め {g.stop}件</span>}
+        <span style={{marginLeft:"auto",color:"#64748b"}}>{isOpen?"▲":"▼"}</span>
+      </button>
+      {isOpen&&<div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"0 0 8px",fontSize:12}}><span style={{color:"#64748b",fontWeight:700}}>クラス別</span>{Object.entries(g.cls).sort((a,b)=>b[1].n-a[1].n||b[1].cost-a[1].cost).map(([c,x])=><span key={c} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:6,padding:"1px 8px"}}><b>{c}</b> {x.n}件 {yen(x.cost)}</span>)}</div>}
+      {isOpen&&g.items.map(r=>{
       const rv=r.reservation_id&&resv[r.reservation_id];const v=r.vehicle_code&&vByCode[r.vehicle_code];
-      const car=v?(v.name+" "+(v.plate_no||r.plate4||"")):(r.plate4||"");
+      const car=v?(v.name+" "+(v.no||r.plate4||"")+(v.type?"（"+v.type+"）":"")):(r.plate4||"");
       const n=seq[r.slack_ts];const warn=r.match_status==="食い違い"||r.match_status==="不明";
       return <div key={r.slack_ts} style={{background:"#fff",border:"1px solid "+(warn?"#fca5a5":"#e2e8f0"),borderRadius:12,padding:12,marginBottom:10}}>
         <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginBottom:6}}>
@@ -26503,6 +26543,21 @@ function BtAccidentTab({sb,vehicles}){
           {warn&&<span style={{fontSize:11,fontWeight:700,color:"#b91c1c"}}>⚠️ {r.match_note||"予約と照合できません"}</span>}
           {r.match_status==="推定"&&<span style={{fontSize:11,color:"#a16207"}}>（予約は推定）</span>}
         </div>
+        {(()=>{const c=cases[r.id]||{};const done=btAccDone(cases[r.id]);const sel={fontSize:12,padding:"3px 4px",borderRadius:6,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700};const busy=saving.indexOf(r.id)===0;
+          return <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:done?"#f0fdf4":"#fffbeb",border:"1px solid "+(done?"#bbf7d0":"#fde68a"),borderRadius:8,padding:"6px 8px",marginBottom:8,opacity:busy?0.6:1}}>
+            <span style={{fontSize:12,fontWeight:900,color:done?"#16a34a":"#b45309"}}>{done?"✅ 対応完了":"🟡 対応中"}</span>
+            <label style={{fontSize:12,color:"#64748b"}}>担当 <select disabled={busy} value={c.assignee||""} onChange={e=>setCase(r.id,"assignee",e.target.value||null)} style={sel}><option value="">未定</option>{[...new Set([...(staff||[]).map(x=>x.name),...(c.assignee?[c.assignee]:[])])].filter(Boolean).map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+            <label style={{fontSize:12,color:"#64748b"}}>修理 <select disabled={busy} value={c.repair_status||"未着手"} onChange={e=>setCase(r.id,"repair_status",e.target.value)} style={sel}>{BT_ACC_REPAIR.map(x=><option key={x}>{x}</option>)}</select></label>
+            <label style={{fontSize:12,color:"#64748b"}}>保険・請求 <select disabled={busy} value={c.insurance_status||"未確認"} onChange={e=>setCase(r.id,"insurance_status",e.target.value)} style={sel}>{BT_ACC_INS.map(x=><option key={x}>{x}</option>)}</select></label>
+            <label style={{fontSize:12,color:"#64748b"}}>修理費 <input key={r.id+":"+(c.repair_cost==null?"":c.repair_cost)} disabled={busy} inputMode="numeric" placeholder="必須" defaultValue={c.repair_cost==null?"":Number(c.repair_cost).toLocaleString()} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}} onBlur={async e=>{const el=e.target;const cur=c.repair_cost==null?null:c.repair_cost;const back=()=>{el.value=cur==null?"":Number(cur).toLocaleString();};
+              const t=el.value.replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/[,，、\s円¥￥]/g,"");
+              if(t!==""&&!/^[0-9]+$/.test(t)){back();setCaseErr(x=>({...x,[r.id]:"修理費は数字だけで入れてください（例 85000）"}));return;}
+              const n=t===""?null:parseInt(t,10);if(n===cur){back();return;}
+              if(n!=null&&!(n<100000000)){back();setCaseErr(x=>({...x,[r.id]:"修理費が大きすぎます"}));return;}
+              const ok=await setCase(r.id,"repair_cost",n);if(!ok)back();}} style={{...sel,width:96,textAlign:"right",border:"1px solid "+(c.repair_cost==null&&c.repair_status!=="修理しない"?"#ef4444":"#cbd5e1")}}/> 円</label>
+            {caseErr[r.id]&&<span style={{fontSize:11,fontWeight:700,color:"#b91c1c",width:"100%"}}>{caseErr[r.id]}</span>}
+            {c.updated_at&&<span style={{fontSize:11,color:"#94a3b8"}}>更新 {fmtD(new Date(new Date(c.updated_at).getTime()+9*3600e3).toISOString())} {String(c.updated_by||"").split("@")[0]}</span>}
+          </div>;})()}
         <Row k="予約番号" v={r.booking_raw||(rv&&rv.id)}/>
         <Row k="お客様" v={r.match_status==="一致"&&rv?rv.name:(rv?<span style={{color:"#94a3b8"}}>（車と予約が一致した時だけ表示）</span>:"")}/>
         <Row k="補償" v={rv&&rv.insurance}/>
@@ -26516,6 +26571,7 @@ function BtAccidentTab({sb,vehicles}){
         </div>
         {open[r.slack_ts]&&<div style={{marginTop:6,borderTop:"1px dashed #e2e8f0",paddingTop:6}}>{r._replies.map(x=><div key={x.slack_ts} style={{fontSize:12,color:"#334155",whiteSpace:"pre-wrap",marginBottom:6}}><span style={{color:"#94a3b8"}}>{fmtD(new Date(new Date(x.posted_at).getTime()+9*3600e3).toISOString())}</span> {btAccClean(x.text_raw)||((x.files||[]).length?"（写真 "+x.files.length+"枚）":"")}</div>)}</div>}
       </div>;})}
+    </div>;})}
   </div>;
 }
 function BtAnnouncementBoard({sb}){

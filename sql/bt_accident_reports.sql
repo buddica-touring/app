@@ -79,4 +79,4 @@ commit;
 -- 戻し方（rollback）：
 --  ① APP の「事故」タブを外す（前のコミットへ戻す）② EF bt-accident-sync を止める（関数を削除 or 呼ばれなくなる）
 --  ③ 表は溜めた記録なので drop しない。どうしても消す時だけ（オーナー指示）：
---     drop table public.bt_accident_replies; drop table public.bt_accident_reports;
+--     drop table public.bt_accident_cases;（先に。FK があるため） drop table public.bt_accident_replies; drop table public.bt_accident_reports;
