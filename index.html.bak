@@ -25100,7 +25100,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.610-BT";
+const APP_VERSION="v1.0.611-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -26502,6 +26502,8 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
   // サマリ（月別／年別）：件数・修理費・クラス統計。詳細はその月（年）を開いて見る。クラス＝車両マスタの type
   const [mode,setMode]=React.useState("月");
   const [openG,setOpenG]=React.useState({});
+  const clsRep=React.useMemo(()=>{const m={};(vehicles||[]).forEach(v=>{if(!v||v.active===false||!v.type)return;const c=m[v.type]=m[v.type]||{};c[v.name]=(c[v.name]||0)+1;});const o={};Object.entries(m).forEach(([t,c])=>{const ns=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);o[t]=ns.slice(0,2).join("・")+(ns.length>2?"など":"");});return o;},[vehicles]);
+  const clsName=c=>clsRep[c]?c+"（"+clsRep[c]+"）":c;
   const clsOf=r=>{const v=r.vehicle_code&&vByCode[r.vehicle_code];return (v&&v.type)||"不明";};
   const today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
   const thisMonth=new Date(Date.now()+9*3600e3).toISOString().slice(0,7);
@@ -26545,7 +26547,7 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
         <Tbl rows={ana.months} label="月"/>
         {yo&&<div><div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0 6px"}}><span style={{fontSize:13,fontWeight:800}}>クラス別</span>{ana.years.length>1&&<select value={y} onChange={e=>setAnaYear(e.target.value)} style={{fontSize:12}}>{ana.years.map(o=><option key={o.k} value={o.k}>{o.k}年</option>)}</select>}{ana.years.length<=1&&<span style={{fontSize:12,color:"#64748b"}}>{y}年</span>}</div>
           <div style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,overflowX:"auto",marginBottom:12}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["クラス","貸出","事故","事故率","発生コスト"].map((h,i)=><th key={h} style={{...th,textAlign:i?"right":"left"}}>{h}</th>)}</tr></thead>
-            <tbody>{Object.entries(yo.cls).sort((a,b)=>b[1].n-a[1].n||b[1].rent-a[1].rent).map(([c,x])=><tr key={c}><td style={{...td,textAlign:"left",fontWeight:800}}>{c}</td><td style={td}>{x.rent}</td><td style={{...td,fontWeight:800}}>{x.n}</td><td style={{...td,fontWeight:800,color:x.n?"#b91c1c":"#16a34a"}}>{rate(x.n,x.rent)}</td><td style={{...td,fontWeight:700}}>{yen(x.cost)}</td></tr>)}</tbody></table></div></div>}
+            <tbody>{Object.entries(yo.cls).sort((a,b)=>b[1].n-a[1].n||b[1].rent-a[1].rent).map(([c,x])=><tr key={c}><td style={{...td,textAlign:"left",fontWeight:800,whiteSpace:"normal"}}>{clsName(c)}</td><td style={td}>{x.rent}</td><td style={{...td,fontWeight:800}}>{x.n}</td><td style={{...td,fontWeight:800,color:x.n?"#b91c1c":"#16a34a"}}>{rate(x.n,x.rent)}</td><td style={{...td,fontWeight:700}}>{yen(x.cost)}</td></tr>)}</tbody></table></div></div>}
         <div style={{fontSize:11,color:"#94a3b8",lineHeight:1.6}}>事故率＝事故件数÷貸出件数（貸出はキャンセル以外の予約を貸出日で数え、今日まで）。発生コスト＝入力済みの修理費の合計。軽傷＝売り止めなし（稼働に問題なし）。貸出は事故の記録を始めた月（{ana.months.length?ana.months[ana.months.length-1].k.replace("-","/"):""}）から数えます。</div>
       </div>;})()}
     {view==="案件"&&groups.map((g,gi)=>{const isOpen=openG[g.k]!==undefined?openG[g.k]:gi===0;return <div key={g.k} style={{marginBottom:10}}>
@@ -26559,7 +26561,7 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
         {g.act>0&&<span style={{fontSize:12,fontWeight:700,color:"#b45309"}}>対応中 {g.act}件</span>}
         <span style={{marginLeft:"auto",color:"#64748b"}}>{isOpen?"▲":"▼"}</span>
       </button>
-      {isOpen&&<div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"0 0 8px",fontSize:12}}><span style={{color:"#64748b",fontWeight:700}}>クラス別</span>{Object.entries(g.cls).sort((a,b)=>b[1].n-a[1].n||b[1].cost-a[1].cost).map(([c,x])=><span key={c} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:6,padding:"1px 8px"}}><b>{c}</b> {x.n}件 {yen(x.cost)} 事故率 {rate(x.n,((rentals[g.k]||{}).cls||{})[c])}</span>)}</div>}
+      {isOpen&&<div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"0 0 8px",fontSize:12}}><span style={{color:"#64748b",fontWeight:700}}>クラス別</span>{Object.entries(g.cls).sort((a,b)=>b[1].n-a[1].n||b[1].cost-a[1].cost).map(([c,x])=><span key={c} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:6,padding:"1px 8px"}}><b>{clsName(c)}</b> {x.n}件 {yen(x.cost)} 事故率 {rate(x.n,((rentals[g.k]||{}).cls||{})[c])}</span>)}</div>}
       {isOpen&&g.items.map(r=>{
       const rv=r.reservation_id&&resv[r.reservation_id];const v=r.vehicle_code&&vByCode[r.vehicle_code];
       const car=v?(v.name+" "+(v.no||r.plate4||"")+(v.type?"（"+v.type+"）":"")):(r.plate4||"");
