@@ -24626,7 +24626,7 @@ function App(){
           {tab==="daily_report"&&<DailyReportTab data={data} vehicles={vehicles} fleet={fleet} maintenance={maintenance}/>}
           {tab==="inventory"&&<BtInventoryTab data={data} sb={sb} store="bt" vehicles={vehicles} maintenance={maintenance} onCancel={cancelReservation}/>}
           {tab==="board"&&<BtAnnouncementBoard sb={sb}/>}
-          {tab==="accident"&&<BtAccidentTab sb={sb} vehicles={vehicles} staff={staff}/>}
+          {tab==="accident"&&<BtAccidentTab sb={sb} vehicles={vehicles} staff={staff} data={data} fleet={fleet}/>}
           {tab==="lic_send"&&<div style={{padding:"12px",maxWidth:720,margin:"0 auto"}}><h2 style={{fontSize:16,fontWeight:800,margin:"4px 0 8px"}}>🪪 免許証チェックリスト</h2><LicenseSendListBT sb={sb}/></div>}
           {tab==="jalan_tmpl"&&<div style={{padding:"12px",maxWidth:720,margin:"0 auto"}}><h2 style={{fontSize:16,fontWeight:800,margin:"4px 0 8px"}}>📧 HDM送信テンプレ</h2>{(typeof JalanTemplateList!=="undefined")?React.createElement(JalanTemplateList,{sb:sb}):<div style={{padding:20,color:"#b91c1c",fontSize:13}}>テンプレの読み込みに失敗しました。ページを再読み込みしてください。</div>}</div>}
           {tab==="kpi"&&<KpiTab store="tkm" data={data} vehicles={vehicles} fleet={fleet}/>}
@@ -25100,7 +25100,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.609-BT";
+const APP_VERSION="v1.0.610-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -26459,7 +26459,7 @@ function BtAccidentPhotos({files}){
 const BT_ACC_REPAIR=["未着手","見積中","修理中","修理完了","修理しない"];
 const BT_ACC_INS=["未確認","不要","対応中","完了"];
 const btAccDone=c=>!!c&&(c.repair_status==="修理完了"||c.repair_status==="修理しない")&&(c.insurance_status==="不要"||c.insurance_status==="完了")&&(c.repair_cost!=null||c.repair_status==="修理しない");
-function BtAccidentTab({sb,vehicles,staff}){
+function BtAccidentTab({sb,vehicles,staff,data,fleet}){
   const [rows,setRows]=React.useState(null);
   const [resv,setResv]=React.useState({});
   const [msg,setMsg]=React.useState("Slackから取り込み中…");
@@ -26503,34 +26503,63 @@ function BtAccidentTab({sb,vehicles,staff}){
   const [mode,setMode]=React.useState("月");
   const [openG,setOpenG]=React.useState({});
   const clsOf=r=>{const v=r.vehicle_code&&vByCode[r.vehicle_code];return (v&&v.type)||"不明";};
-  const groups=React.useMemo(()=>{const m={};list.forEach(r=>{const mk=monthKey(r);const k=mode==="年"?mk.slice(0,4):mk;const g=m[k]=m[k]||{k,items:[],cost:0,noCost:0,stop:0,cls:{},act:0};if(!btAccDone(cases[r.id]))g.act++;if(onlyOpen&&btAccDone(cases[r.id]))return;g.items.push(r);const cs=cases[r.id]||{};if(cs.repair_cost!=null)g.cost+=cs.repair_cost;else if(cs.repair_status!=="修理しない")g.noCost++;if(r.stop_sale==="する")g.stop++;const c=clsOf(r);const cc=g.cls[c]=g.cls[c]||{n:0,cost:0};cc.n++;cc.cost+=cs.repair_cost||0;});return Object.values(m).filter(g=>g.items.length).sort((a,b)=>b.k.localeCompare(a.k));},[list,mode,vByCode,cases,onlyOpen]);
-  const nActive=list.filter(r=>!btAccDone(cases[r.id])).length;
+  const today=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
   const thisMonth=new Date(Date.now()+9*3600e3).toISOString().slice(0,7);
+  const rentals=React.useMemo(()=>{const m={};(data||[]).forEach(x=>{if(!x||x.status==="cancelled")return;const d=String(x.lendDate||"").slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>today)return;const k=mode==="年"?d.slice(0,4):d.slice(0,7);const t=m[k]=m[k]||{n:0,cls:{}};t.n++;const v=fleet&&fleet[x.id]&&vByCode[fleet[x.id]];const c=(v&&v.type)||"不明";t.cls[c]=(t.cls[c]||0)+1;});return m;},[data,fleet,vByCode,mode,today]);
+  const [view,setView]=React.useState("解析");
+  const [anaYear,setAnaYear]=React.useState("");
+  const ana=React.useMemo(()=>{const mon={},yr={};const add=(o,k)=>o[k]=o[k]||{k,rent:0,n:0,stop:0,cost:0,noCost:0,cls:{}};const ac=(o,c)=>o.cls[c]=o.cls[c]||{rent:0,n:0,cost:0};
+    list.forEach(r=>{const mk=monthKey(r);const cs=cases[r.id]||{};const c=clsOf(r);[add(mon,mk),add(yr,mk.slice(0,4))].forEach(o=>{o.n++;if(r.stop_sale==="する")o.stop++;if(cs.repair_cost!=null)o.cost+=cs.repair_cost;else if(cs.repair_status!=="修理しない")o.noCost++;const x=ac(o,c);x.n++;x.cost+=cs.repair_cost||0;});});
+    const first=Object.keys(mon).sort()[0];if(!first)return{months:[],years:[]};
+    (data||[]).forEach(x=>{if(!x||x.status==="cancelled")return;const d=String(x.lendDate||"").slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>today||d.slice(0,7)<first)return;const v=fleet&&fleet[x.id]&&vByCode[fleet[x.id]];const c=(v&&v.type)||"不明";[add(mon,d.slice(0,7)),add(yr,d.slice(0,4))].forEach(o=>{o.rent++;ac(o,c).rent++;});});
+    const months=[];for(let y=+first.slice(0,4),m=+first.slice(5);;){const k=y+"-"+String(m).padStart(2,"0");if(k>thisMonth)break;months.push(add(mon,k));m++;if(m>12){m=1;y++;}}
+    return{months:months.reverse(),years:Object.values(yr).filter(o=>o.k>=first.slice(0,4)).sort((a,b)=>b.k.localeCompare(a.k))};},[list,cases,data,fleet,vByCode,today,thisMonth]);
+  const rate=(n,d)=>d?(Math.round(n/d*1000)/10).toFixed(1)+"%":"—";
+  const groups=React.useMemo(()=>{const m={};list.forEach(r=>{const mk=monthKey(r);const k=mode==="年"?mk.slice(0,4):mk;const g=m[k]=m[k]||{k,items:[],all:0,cost:0,noCost:0,stop:0,cls:{},act:0};g.all++;if(!btAccDone(cases[r.id]))g.act++;const cs=cases[r.id]||{};if(cs.repair_cost!=null)g.cost+=cs.repair_cost;else if(cs.repair_status!=="修理しない")g.noCost++;if(r.stop_sale==="する")g.stop++;const c=clsOf(r);const cc=g.cls[c]=g.cls[c]||{n:0,cost:0};cc.n++;cc.cost+=cs.repair_cost||0;if(!(onlyOpen&&btAccDone(cases[r.id])))g.items.push(r);});return Object.values(m).filter(g=>g.items.length).sort((a,b)=>b.k.localeCompare(a.k));},[list,mode,vByCode,cases,onlyOpen]);
+  const nActive=list.filter(r=>!btAccDone(cases[r.id])).length;
   const nThisMonth=list.filter(r=>monthKey(r)===thisMonth).length;
   const yen=n=>"¥"+Number(n||0).toLocaleString();
   const fmtD=s=>{if(!s)return"";const p=String(s).slice(0,10).split("-");return Number(p[1])+"/"+Number(p[2]);};
   const Row=({k,v})=><div style={{display:"flex",gap:8,fontSize:13,lineHeight:1.5}}><div style={{width:84,flexShrink:0,color:"#64748b"}}>{k}</div><div style={{flex:1,minWidth:0,wordBreak:"break-word"}}>{v||<span style={{color:"#cbd5e1"}}>—</span>}</div></div>;
   return <div style={{maxWidth:760,margin:"0 auto",padding:"4px 0 24px"}}>
-    <h2 style={{fontSize:16,fontWeight:800,margin:"4px 0 8px"}}>🚨 事故</h2>
+    <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0 8px"}}><h2 style={{fontSize:16,fontWeight:800,margin:0}}>🚨 事故</h2>
+      {["解析","案件"].map(x=><button key={x} onClick={()=>setView(x)} style={{fontSize:13,fontWeight:800,padding:"4px 16px",borderRadius:16,border:"1px solid "+(view===x?"#1e293b":"#cbd5e1"),background:view===x?"#1e293b":"#fff",color:view===x?"#fff":"#334155"}}>{x}</button>)}</div>
     <div style={{display:"flex",gap:8,marginBottom:8}}>
       <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>今月</div><div style={{fontSize:22,fontWeight:900}}>{nThisMonth}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
       <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>対応中</div><div style={{fontSize:22,fontWeight:900,color:nActive?"#b45309":"#16a34a"}}>{nActive}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
       <div style={{flex:1,background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,padding:"8px 12px"}}><div style={{fontSize:11,color:"#64748b"}}>累計</div><div style={{fontSize:22,fontWeight:900}}>{list.length}<span style={{fontSize:12,fontWeight:700}}> 件</span></div></div>
     </div>
-    {list.length>0&&<div style={{display:"flex",gap:6,marginBottom:8}}>{["月","年"].map(x=><button key={x} onClick={()=>{setMode(x);setOpenG({});}} style={{fontSize:12,fontWeight:800,padding:"4px 14px",borderRadius:16,border:"1px solid "+(mode===x?"#1e293b":"#cbd5e1"),background:mode===x?"#1e293b":"#fff",color:mode===x?"#fff":"#334155"}}>{x}別</button>)}<button onClick={()=>setOnlyOpen(v=>!v)} style={{marginLeft:"auto",fontSize:12,fontWeight:800,padding:"4px 14px",borderRadius:16,border:"1px solid "+(onlyOpen?"#b45309":"#cbd5e1"),background:onlyOpen?"#b45309":"#fff",color:onlyOpen?"#fff":"#334155"}}>対応中のみ</button></div>}
+    {view==="案件"&&list.length>0&&<div style={{display:"flex",gap:6,marginBottom:8}}>{["月","年"].map(x=><button key={x} onClick={()=>{setMode(x);setOpenG({});}} style={{fontSize:12,fontWeight:800,padding:"4px 14px",borderRadius:16,border:"1px solid "+(mode===x?"#1e293b":"#cbd5e1"),background:mode===x?"#1e293b":"#fff",color:mode===x?"#fff":"#334155"}}>{x}別</button>)}<button onClick={()=>setOnlyOpen(v=>!v)} style={{marginLeft:"auto",fontSize:12,fontWeight:800,padding:"4px 14px",borderRadius:16,border:"1px solid "+(onlyOpen?"#b45309":"#cbd5e1"),background:onlyOpen?"#b45309":"#fff",color:onlyOpen?"#fff":"#334155"}}>対応中のみ</button></div>}
     {msg&&<div style={{fontSize:12,color:msg.indexOf("失敗")>=0||msg.indexOf("読み込めません")>=0?"#b91c1c":"#64748b",marginBottom:8}}>{msg}</div>}
     {rows&&!list.length&&<div style={{padding:24,textAlign:"center",color:"#94a3b8",fontSize:13}}>事故の記録はまだありません</div>}
-    {groups.map((g,gi)=>{const isOpen=openG[g.k]!==undefined?openG[g.k]:gi===0;return <div key={g.k} style={{marginBottom:10}}>
+    {view==="解析"&&list.length>0&&(()=>{
+      const th={padding:"6px 6px",fontSize:11,color:"#64748b",fontWeight:700,textAlign:"right",whiteSpace:"nowrap",borderBottom:"1px solid #e2e8f0"};
+      const td={padding:"6px 6px",fontSize:12,textAlign:"right",whiteSpace:"nowrap",borderBottom:"1px solid #f1f5f9"};
+      const Tbl=({rows,label})=><div style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,overflowX:"auto",marginBottom:12}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{[label,"貸出","事故","事故率","売り止め","軽傷","発生コスト"].map((h,i)=><th key={h} style={{...th,textAlign:i?"right":"left"}}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map(o=><tr key={o.k}><td style={{...td,textAlign:"left",fontWeight:800}}>{o.k.length>4?o.k.slice(0,4)+"/"+Number(o.k.slice(5)):o.k+"年"}</td><td style={td}>{o.rent}</td><td style={{...td,fontWeight:800}}>{o.n}</td><td style={{...td,fontWeight:800,color:o.n?"#b91c1c":"#16a34a"}}>{rate(o.n,o.rent)}</td><td style={{...td,color:"#b91c1c"}}>{o.stop}</td><td style={{...td,color:"#16a34a"}}>{o.n-o.stop}</td><td style={{...td,fontWeight:700}}>{yen(o.cost)}{o.noCost>0&&<div style={{fontSize:10,color:"#b91c1c",fontWeight:700}}>未入力 {o.noCost}件</div>}</td></tr>)}</tbody></table></div>;
+      const y=anaYear||(ana.years[0]&&ana.years[0].k)||"";const yo=ana.years.find(o=>o.k===y);
+      return <div>
+        <div style={{fontSize:13,fontWeight:800,margin:"4px 0 6px"}}>年間</div>
+        <Tbl rows={ana.years} label="年"/>
+        <div style={{fontSize:13,fontWeight:800,margin:"4px 0 6px"}}>月別</div>
+        <Tbl rows={ana.months} label="月"/>
+        {yo&&<div><div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0 6px"}}><span style={{fontSize:13,fontWeight:800}}>クラス別</span>{ana.years.length>1&&<select value={y} onChange={e=>setAnaYear(e.target.value)} style={{fontSize:12}}>{ana.years.map(o=><option key={o.k} value={o.k}>{o.k}年</option>)}</select>}{ana.years.length<=1&&<span style={{fontSize:12,color:"#64748b"}}>{y}年</span>}</div>
+          <div style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:10,overflowX:"auto",marginBottom:12}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["クラス","貸出","事故","事故率","発生コスト"].map((h,i)=><th key={h} style={{...th,textAlign:i?"right":"left"}}>{h}</th>)}</tr></thead>
+            <tbody>{Object.entries(yo.cls).sort((a,b)=>b[1].n-a[1].n||b[1].rent-a[1].rent).map(([c,x])=><tr key={c}><td style={{...td,textAlign:"left",fontWeight:800}}>{c}</td><td style={td}>{x.rent}</td><td style={{...td,fontWeight:800}}>{x.n}</td><td style={{...td,fontWeight:800,color:x.n?"#b91c1c":"#16a34a"}}>{rate(x.n,x.rent)}</td><td style={{...td,fontWeight:700}}>{yen(x.cost)}</td></tr>)}</tbody></table></div></div>}
+        <div style={{fontSize:11,color:"#94a3b8",lineHeight:1.6}}>事故率＝事故件数÷貸出件数（貸出はキャンセル以外の予約を貸出日で数え、今日まで）。発生コスト＝入力済みの修理費の合計。軽傷＝売り止めなし（稼働に問題なし）。貸出は事故の記録を始めた月（{ana.months.length?ana.months[ana.months.length-1].k.replace("-","/"):""}）から数えます。</div>
+      </div>;})()}
+    {view==="案件"&&groups.map((g,gi)=>{const isOpen=openG[g.k]!==undefined?openG[g.k]:gi===0;return <div key={g.k} style={{marginBottom:10}}>
       <button onClick={()=>setOpenG(o=>({...o,[g.k]:!isOpen}))} style={{width:"100%",textAlign:"left",background:"#f8fafc",border:"1px solid #cbd5e1",borderRadius:10,padding:"10px 12px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:isOpen?6:0}}>
         <span style={{fontSize:15,fontWeight:900}}>{g.k.slice(0,4)}年{g.k.length>4?Number(g.k.slice(5))+"月":""}</span>
-        <span style={{fontSize:14,fontWeight:800}}>{g.items.length}件</span>
+        <span style={{fontSize:14,fontWeight:800}}>{g.all}件</span>
+        <span style={{fontSize:13,fontWeight:700}}>事故率 {rate(g.all,(rentals[g.k]||{}).n)}<span style={{fontSize:11,fontWeight:400,color:"#64748b"}}>（貸出 {(rentals[g.k]||{}).n||0}件）</span></span>
         <span style={{fontSize:13,fontWeight:700}}>修理費 {yen(g.cost)}</span>
+        <span style={{fontSize:12}}><span style={{color:"#b91c1c",fontWeight:700}}>売り止め {g.stop}</span>／<span style={{color:"#16a34a",fontWeight:700}}>軽傷（稼働OK） {g.all-g.stop}</span></span>
         {g.noCost>0&&<span style={{fontSize:12,fontWeight:700,color:"#b91c1c"}}>修理費未入力 {g.noCost}件</span>}
         {g.act>0&&<span style={{fontSize:12,fontWeight:700,color:"#b45309"}}>対応中 {g.act}件</span>}
-        {g.stop>0&&<span style={{fontSize:12,color:"#b91c1c"}}>売り止め {g.stop}件</span>}
         <span style={{marginLeft:"auto",color:"#64748b"}}>{isOpen?"▲":"▼"}</span>
       </button>
-      {isOpen&&<div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"0 0 8px",fontSize:12}}><span style={{color:"#64748b",fontWeight:700}}>クラス別</span>{Object.entries(g.cls).sort((a,b)=>b[1].n-a[1].n||b[1].cost-a[1].cost).map(([c,x])=><span key={c} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:6,padding:"1px 8px"}}><b>{c}</b> {x.n}件 {yen(x.cost)}</span>)}</div>}
+      {isOpen&&<div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"0 0 8px",fontSize:12}}><span style={{color:"#64748b",fontWeight:700}}>クラス別</span>{Object.entries(g.cls).sort((a,b)=>b[1].n-a[1].n||b[1].cost-a[1].cost).map(([c,x])=><span key={c} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:6,padding:"1px 8px"}}><b>{c}</b> {x.n}件 {yen(x.cost)} 事故率 {rate(x.n,((rentals[g.k]||{}).cls||{})[c])}</span>)}</div>}
       {isOpen&&g.items.map(r=>{
       const rv=r.reservation_id&&resv[r.reservation_id];const v=r.vehicle_code&&vByCode[r.vehicle_code];
       const car=v?(v.name+" "+(v.no||r.plate4||"")+(v.type?"（"+v.type+"）":"")):(r.plate4||"");
