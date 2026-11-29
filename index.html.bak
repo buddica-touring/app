@@ -25100,7 +25100,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.614-BT";
+const APP_VERSION="v1.0.615-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -26459,7 +26459,12 @@ function BtAccidentPhotos({files}){
 const BT_ACC_REPAIR=["未着手","見積中","修理中","修理完了","修理しない"];
 const BT_ACC_INS=["未確認","不要","対応中","完了"];
 const btAccDone=c=>!!c&&(c.repair_status==="修理完了"||c.repair_status==="修理しない")&&(c.insurance_status==="不要"||c.insurance_status==="完了")&&(c.repair_cost!=null||c.repair_status==="修理しない");
-function BtAccidentTab({sb,vehicles,staff,data,fleet}){
+// pub＝ログインなしの公開画面（procurement「事故対応」・accident.html）。RPC bt_accident_board だけを読む読取専用。予約番号・お客様名・本文・写真は出さない（sql/bt_accident_public_20261129.sql）
+function BtAccidentTab({sb,vehicles:vehP,staff,data:dataP,fleet:fleetP,pub}){
+  const [pubD,setPubD]=React.useState(null);
+  const vehicles=pub?((pubD&&pubD.vehicles)||[]):vehP;
+  const pubRent=React.useMemo(()=>{if(!pub)return null;const d=[],f={};((pubD&&pubD.rentals)||[]).forEach((x,i)=>{const id="p"+i;d.push({id,lendDate:String(x[0]||""),status:"confirmed"});if(x[1])f[id]=x[1];});return{d,f};},[pub,pubD]);
+  const data=pub?pubRent.d:dataP;const fleet=pub?pubRent.f:fleetP;
   const [rows,setRows]=React.useState(null);
   const [resv,setResv]=React.useState({});
   const [msg,setMsg]=React.useState("Slackから取り込み中…");
@@ -26469,6 +26474,9 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
   const [saving,setSaving]=React.useState("");
   const [caseErr,setCaseErr]=React.useState({});
   const load=React.useCallback(async()=>{
+    if(pub){const{data:j,error}=await sb.rpc("bt_accident_board");if(error||!j){setMsg("読み込めませんでした"+(error?": "+error.message:""));return;}
+      const rs=(j.reports||[]).map(r=>({...r,id:r.k,slack_ts:r.k,_replies:[]}));const cm={};rs.forEach(r=>{if(r.case)cm[r.k]=r.case;});
+      setPubD(j);setCases(cm);setRows(rs);return;}
     const{data:a,error}=await sb.from("bt_accident_reports").select("*").eq("deleted",false).order("posted_at",{ascending:false}).limit(1000);
     if(error){setMsg("読み込めませんでした: "+error.message);return;}
     const{data:rp}=await sb.from("bt_accident_replies").select("parent_ts,slack_ts,text_raw,files,posted_at").eq("deleted",false).order("posted_at",{ascending:true}).limit(5000);
@@ -26477,8 +26485,9 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
     const{data:cs}=await sb.from("bt_accident_cases").select("*").limit(5000);const cm={};(cs||[]).forEach(c=>{cm[c.id]=c;});setCases(cm);
     const ids=[...new Set((a||[]).map(r=>r.reservation_id).filter(Boolean))];
     if(ids.length){const{data:rv}=await sb.from("bt_reservations").select("id,name,insurance").in("id",ids);const m={};(rv||[]).forEach(x=>{m[x.id]=x;});setResv(m);}
-  },[sb]);
+  },[sb,pub]);
   React.useEffect(()=>{if(!sb)return;let on=true;(async()=>{
+    if(pub){try{await fetch(BT_ACC_EF,{method:"POST",headers:{"Authorization":"Bearer "+pub.anon,"apikey":pub.anon,"Content-Type":"application/json"},body:JSON.stringify({action:"sync_public"})});}catch(e){}if(on){setMsg("");await load();}return;}
     try{const r=await btAccFetch({action:"sync"});const j=await r.json().catch(()=>({}));if(on)setMsg(j&&j.ok?"":"Slackの取り込みに失敗しました（表示は前回までの記録です）"+(j&&j.failed?"："+j.failed+"件":"")+(j&&j.error?"："+j.error:""));}catch(e){if(on)setMsg("Slackの取り込みに失敗しました（表示は前回までの記録です）："+(e.message||e));}
     if(on)await load();
   })();return()=>{on=false;};},[sb,load]);
@@ -26567,7 +26576,7 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
       {isOpen&&g.items.map(r=>{
       const rv=r.reservation_id&&resv[r.reservation_id];const v=r.vehicle_code&&vByCode[r.vehicle_code];
       const car=v?(v.name+" "+(v.no||r.plate4||"")+(v.type?"（"+v.type+"）":"")):(r.plate4||"");
-      const n=seq[r.slack_ts];const warn=r.match_status==="食い違い"||r.match_status==="不明";
+      const n=pub?r.seq:seq[r.slack_ts];const warn=r.match_status==="食い違い"||r.match_status==="不明";
       return <div key={r.slack_ts} style={{background:"#fff",border:"1px solid "+(warn?"#fca5a5":"#e2e8f0"),borderRadius:12,padding:12,marginBottom:10}}>
         <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginBottom:6}}>
           <span style={{fontSize:14,fontWeight:800}}>{r.occurred_on?fmtD(r.occurred_on):fmtD(new Date(new Date(r.posted_at).getTime()+9*3600e3).toISOString())+"（投稿日）"}　{car||"車両?"}</span>
@@ -26576,7 +26585,12 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
           {warn&&<span style={{fontSize:11,fontWeight:700,color:"#b91c1c"}}>⚠️ {r.match_note||"予約と照合できません"}</span>}
           {r.match_status==="推定"&&<span style={{fontSize:11,color:"#a16207"}}>（予約は推定）</span>}
         </div>
-        {(()=>{const c=cases[r.id]||{};const done=btAccDone(cases[r.id]);const sel={fontSize:12,padding:"3px 4px",borderRadius:6,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700};const busy=saving.indexOf(r.id)===0;
+        {pub&&(()=>{const c=cases[r.id]||{};const done=btAccDone(cases[r.id]);const it=(k,v)=><span style={{fontSize:12,color:"#64748b"}}>{k} <b style={{color:"#1e293b"}}>{v}</b></span>;
+          return <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",background:done?"#f0fdf4":"#fffbeb",border:"1px solid "+(done?"#bbf7d0":"#fde68a"),borderRadius:8,padding:"6px 8px",marginBottom:8}}>
+            <span style={{fontSize:12,fontWeight:900,color:done?"#16a34a":"#b45309"}}>{done?"✅ 対応完了":"🟡 対応中"}</span>
+            {it("担当",c.assignee||"未定")}{it("修理",c.repair_status||"未着手")}{it("保険・請求",c.insurance_status||"未確認")}{it("修理費",c.repair_cost==null?"未入力":yen(c.repair_cost))}{it("補償請求",c.claim_amount==null?"—":yen(c.claim_amount))}
+          </div>;})()}
+        {!pub&&(()=>{const c=cases[r.id]||{};const done=btAccDone(cases[r.id]);const sel={fontSize:12,padding:"3px 4px",borderRadius:6,border:"1px solid #cbd5e1",background:"#fff",fontWeight:700};const busy=saving.indexOf(r.id)===0;
           return <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:done?"#f0fdf4":"#fffbeb",border:"1px solid "+(done?"#bbf7d0":"#fde68a"),borderRadius:8,padding:"6px 8px",marginBottom:8,opacity:busy?0.6:1}}>
             <span style={{fontSize:12,fontWeight:900,color:done?"#16a34a":"#b45309"}}>{done?"✅ 対応完了":"🟡 対応中"}</span>
             <label style={{fontSize:12,color:"#64748b"}}>担当 <select disabled={busy} value={c.assignee||""} onChange={e=>setCase(r.id,"assignee",e.target.value||null)} style={sel}><option value="">未定</option>{[...new Set([...(staff||[]).map(x=>x.name),...(c.assignee?[c.assignee]:[])])].filter(Boolean).map(n=><option key={n} value={n}>{n}</option>)}</select></label>
@@ -26591,13 +26605,14 @@ function BtAccidentTab({sb,vehicles,staff,data,fleet}){
             {caseErr[r.id]&&<span style={{fontSize:11,fontWeight:700,color:"#b91c1c",width:"100%"}}>{caseErr[r.id]}</span>}
             {c.updated_at&&<span style={{fontSize:11,color:"#94a3b8"}}>更新 {fmtD(new Date(new Date(c.updated_at).getTime()+9*3600e3).toISOString())} {String(c.updated_by||"").split("@")[0]}</span>}
           </div>;})()}
-        <Row k="予約番号" v={r.booking_raw||(rv&&rv.id)}/>
-        <Row k="お客様" v={r.match_status==="一致"&&rv?rv.name:(rv?<span style={{color:"#94a3b8"}}>（車と予約が一致した時だけ表示）</span>:"")}/>
-        <Row k="補償" v={rv&&rv.insurance}/>
+        {!pub&&<Row k="予約番号" v={r.booking_raw||(rv&&rv.id)}/>}
+        {!pub&&<Row k="お客様" v={r.match_status==="一致"&&rv?rv.name:(rv?<span style={{color:"#94a3b8"}}>（車と予約が一致した時だけ表示）</span>:"")}/>}
+        <Row k="補償" v={pub?r.insurance:(rv&&rv.insurance)}/>
         <Row k="事故箇所" v={r.damage_part}/>
         <Row k="売り止め" v={r.stop_sale&&(r.stop_sale+"（記録のみ・ブロックは配車表で）")}/>
         <Row k="今後の対応" v={r.next_action}/>
-        <Row k="写真" v={<BtAccidentPhotos files={[...(r.files||[]),...r._replies.flatMap(x=>x.files||[])]}/>}/>
+        <Row k="写真" v={pub?(r.photos?r.photos+"枚（APPで見られます）":"なし"):<BtAccidentPhotos files={[...(r.files||[]),...r._replies.flatMap(x=>x.files||[])]}/>}/>
+        {pub&&r.replies>0&&<div style={{marginTop:6,fontSize:12,color:"#64748b"}}>続報 {r.replies}件（本文はAPPで見られます）</div>}
         <div style={{display:"flex",gap:12,marginTop:6,fontSize:12}}>
           {r._replies.length>0&&<button onClick={()=>setOpen(o=>({...o,[r.slack_ts]:!o[r.slack_ts]}))} style={{background:"none",border:"none",color:"#2563eb",padding:0,fontWeight:700}}>続報 {r._replies.length}件 {open[r.slack_ts]?"▲":"▼"}</button>}
           {r.permalink&&<a href={r.permalink} target="_blank" rel="noopener" style={{color:"#2563eb"}}>Slackで開く</a>}

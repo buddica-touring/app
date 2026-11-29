@@ -42,4 +42,13 @@ try {
   console.warn('terser not available, using unminified app.js');
 }
 
+// ★2026-11-29 事故タブの部品を公開ページ（accident.html・ログインなし・読取専用）用にも書き出す。部品のコードは index.html.bak の1か所だけ（写しを作らない）
+{
+  const a = jsx.indexOf('// ★ 2026-11-28 事故タブ'), b = jsx.indexOf('function BtAnnouncementBoard');
+  if (a < 0 || b < 0 || b < a) { console.error('❌ 事故タブの区間が見つかりません（bt-accident.js を書けません）'); process.exit(1); }
+  const out = babel.transformSync(jsx.slice(a, b), { presets: ['@babel/preset-react'] });
+  fs.writeFileSync('bt-accident.js', '/* 自動生成（build.js）：index.html.bak の事故タブ部品。直接編集しない */\n' + out.code);
+  console.log(`bt-accident.js written: ${(out.code.length/1024).toFixed(0)}KB`);
+}
+
 console.log('✅ Build complete');
