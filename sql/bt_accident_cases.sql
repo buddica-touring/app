@@ -12,7 +12,8 @@ create table if not exists public.bt_accident_cases (
                     check (repair_status in ('未着手','見積中','修理中','修理完了','修理しない')),
   insurance_status  text not null default '未確認'
                     check (insurance_status in ('未確認','不要','対応中','完了')),
-  repair_cost       integer check (repair_cost is null or (repair_cost >= 0 and repair_cost < 100000000)),  -- 修理費（円・必須・APP で担当者が入力）
+  repair_cost       integer check (repair_cost is null or (repair_cost >= 0 and repair_cost < 100000000)),  -- 修理費（円・必須・APP で担当者が入力）＝支出
+  claim_amount      integer check (claim_amount is null or (claim_amount >= 0 and claim_amount < 100000000)), -- 補償請求（円・お客様への請求額）＝収入（2026-11-29 追加・sql/bt_accident_cases_claim.sql）
   updated_by        text,                                                       -- 最後に変えた人（ログインのメール。トリガーで入れる）
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now()
@@ -29,12 +30,12 @@ end $$;
 drop trigger if exists trg_stamp on public.bt_accident_cases;
 create trigger trg_stamp before insert or update on public.bt_accident_cases for each row execute function public._bt_accident_cases_stamp();
 
--- 権限：anon は不可。authenticated は 読む＋4項目だけ insert/update（削除なし）
+-- 権限：anon は不可。authenticated は 読む＋5項目だけ（再実行しても claim_amount の権限が消えないよう、ここに含める） insert/update（削除なし）
 alter table public.bt_accident_cases enable row level security;
 revoke all on public.bt_accident_cases from anon, authenticated;
 grant select on public.bt_accident_cases to authenticated;
-grant insert (id, assignee, repair_status, insurance_status, repair_cost) on public.bt_accident_cases to authenticated;
-grant update (assignee, repair_status, insurance_status, repair_cost) on public.bt_accident_cases to authenticated;
+grant insert (id, assignee, repair_status, insurance_status, repair_cost, claim_amount) on public.bt_accident_cases to authenticated;
+grant update (assignee, repair_status, insurance_status, repair_cost, claim_amount) on public.bt_accident_cases to authenticated;
 drop policy if exists staff_read on public.bt_accident_cases;
 drop policy if exists staff_insert on public.bt_accident_cases;
 drop policy if exists staff_update on public.bt_accident_cases;
