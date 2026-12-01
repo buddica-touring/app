@@ -451,8 +451,8 @@ const DB = {
   async fetchReservations(){if(!sb)return DB._resLsLoad();let data;try{data=await fetchAllRows("bt_reservations");}catch(e){dbLog("fetchRes",false,e.message);return DB._resLsLoad();}if(!data||!data.length){const c=DB._resLsLoad();if(c.length){dbLog("fetchRes","cache","DB空→キャッシュ"+c.length+"件");return c;}return[];}dbLog("fetchRes",true,data.length+"件");const mapped=data.map(DB._fromDbRes);DB._resIdx={};window._resOtaMap={};mapped.forEach(r=>{if(r&&r.id){DB._resIdx[r.id]=r;window._resOtaMap[r.id]=r.ota;}});DB._resLsSave(mapped);return mapped;},
   async upsertReservations(arr){if(!sb||!arr.length)return;const rows=arr.map(DB._toDbRes);const{error}=await sb.from("bt_reservations").upsert(rows,{onConflict:"id"});if(error)dbLog("upsertRes",false,error.message);else dbLog("upsertRes",true,arr.length+"件保存");},
   async deleteReservations(ids){if(!sb||!ids.length)return;const{error}=await sb.from("bt_reservations").delete().in("id",ids);if(error)dbLog("deleteRes",false,error.message);else dbLog("deleteRes",true,ids.length+"件削除");/* ★2026-07-26 予約削除時は紐づくタスク(d-/c-/w-等)も墓標化=孤児タスク残存を防ぐ */try{await sb.from("bt_tasks").update({deleted:true}).in("予約番号",ids);}catch(e){dbLog("deleteRes_tasks",false,String(e));}},
-  _toDbRes(r){return{id:r.id,ota:r.ota,name:r.name,start_date:r.lendDate,start_time:r.lendTime,end_date:r.returnDate,end_time:r.returnTime,people:r.people,vehicle_class:r.vehicle,vehicle_name:r.preferVc||"",insurance:r.insurance,tel:r.tel,mail:r.mail,price:r.price,final_price:r.finalPrice||0,base_price:r.basePrice||0,option_price:r.optionPrice||0,discount:r.discount||0,status:r.status,visit_type:r.visitType,return_type:r.returnType,del_time:r.delTime||"",del_place:r.delPlace||"",col_time:r.colTime||"",col_place:r.colPlace||"",del_flight:r.flight||"",col_flight:r.colFlight||"",opt_b:+(r.optB||0),opt_c:+(r.optC||0),opt_j:+(r.optJ||0),opt_usb:+(r.optUSB||0),prefecture:r.prefecture||"",changed_json:JSON.stringify({_src:'system'})};},
-  _fromDbRes(d){return{id:d.id,ota:d.ota,name:d.name,lendDate:norm(d.start_date),lendTime:d.start_time,returnDate:norm(d.end_date),returnTime:d.end_time,people:d.people,vehicle:d.vehicle_class,preferVc:d.vehicle_name||"",insurance:d.insurance,tel:d.tel,mail:d.mail,price:Number(d.price)||0,finalPrice:Number(d.final_price)||0,paid:!!d.paid,payment:d.payment||"",payUrl:d.pay_url||"",basePrice:Number(d.base_price)||0,optionPrice:Number(d.option_price)||0,discount:Number(d.discount)||0,status:normResStatus(d.status),visitType:d.visit_type,returnType:d.return_type,delTime:d.del_time,delPlace:d.del_place,colTime:d.col_time,colPlace:d.col_place,flight:d.del_flight,colFlight:d.col_flight||"",optB:+(d.opt_b||0),optC:+(d.opt_c||0),optJ:+(d.opt_j||0),optUSB:+(d.opt_usb||0),prefecture:d.prefecture||"",createdAt:d.created_at||"",bookedAt:norm(d.booked_at||d.created_at)||"",mypageToken:d.mypage_token||"",pickupTime:d.pickup_time||"",source:d.source||"",brand:d.brand||"",site:d.site||null,resMemo:d.memo||""/* ★2026-11-24 予約の備考。読むだけ＝_toDbRes には入れない */};},
+  _toDbRes(r){return{...(r.entrySrc?{entry_src:r.entrySrc}:{}),id:r.id,ota:r.ota,name:r.name,start_date:r.lendDate,start_time:r.lendTime,end_date:r.returnDate,end_time:r.returnTime,people:r.people,vehicle_class:r.vehicle,vehicle_name:r.preferVc||"",insurance:r.insurance,tel:r.tel,mail:r.mail,price:r.price,final_price:r.finalPrice||0,base_price:r.basePrice||0,option_price:r.optionPrice||0,discount:r.discount||0,status:r.status,visit_type:r.visitType,return_type:r.returnType,del_time:r.delTime||"",del_place:r.delPlace||"",col_time:r.colTime||"",col_place:r.colPlace||"",del_flight:r.flight||"",col_flight:r.colFlight||"",opt_b:+(r.optB||0),opt_c:+(r.optC||0),opt_j:+(r.optJ||0),opt_usb:+(r.optUSB||0),prefecture:r.prefecture||"",changed_json:JSON.stringify({_src:'system'})};},
+  _fromDbRes(d){return{entrySrc:d.entry_src||"",id:d.id,ota:d.ota,name:d.name,lendDate:norm(d.start_date),lendTime:d.start_time,returnDate:norm(d.end_date),returnTime:d.end_time,people:d.people,vehicle:d.vehicle_class,preferVc:d.vehicle_name||"",insurance:d.insurance,tel:d.tel,mail:d.mail,price:Number(d.price)||0,finalPrice:Number(d.final_price)||0,paid:!!d.paid,payment:d.payment||"",payUrl:d.pay_url||"",basePrice:Number(d.base_price)||0,optionPrice:Number(d.option_price)||0,discount:Number(d.discount)||0,status:normResStatus(d.status),visitType:d.visit_type,returnType:d.return_type,delTime:d.del_time,delPlace:d.del_place,colTime:d.col_time,colPlace:d.col_place,flight:d.del_flight,colFlight:d.col_flight||"",optB:+(d.opt_b||0),optC:+(d.opt_c||0),optJ:+(d.opt_j||0),optUSB:+(d.opt_usb||0),prefecture:d.prefecture||"",createdAt:d.created_at||"",bookedAt:norm(d.booked_at||d.created_at)||"",mypageToken:d.mypage_token||"",pickupTime:d.pickup_time||"",source:d.source||"",brand:d.brand||"",site:d.site||null,resMemo:d.memo||""/* ★2026-11-24 予約の備考。読むだけ＝_toDbRes には入れない */};},
   // --- 配車（LS併用で車両変更保護） ---
   _fleetLsKey:"bt_fleet",
   _fleetLsSave(f){try{const cnt=Object.keys(f).filter(k=>k!=="_unassignedReasons").length;if(cnt>=10){localStorage.setItem("bt_fleet_backup",JSON.stringify({data:f,ts:Date.now(),count:cnt}));}localStorage.setItem(DB._fleetLsKey,JSON.stringify(f));}catch(e){}},
@@ -17001,6 +17001,9 @@ function ShiftCalendar({shifts,onShiftsChange,today,staff,sbSaveShift,reservatio
 /* ==========================================
    新規予約登録フォーム（手動 + CSV自動配車）
    ========================================== */
+// ★2026-12-01 電話・手動予約の入口（どこで知ったか）。OTA以外は必須。bt_reservations.entry_src に保存
+const ENTRY_SRC_OPTS=[["gmap","Googleマップ・Googleで店を見て"],["search","Google・Yahooで検索して"],["ad","広告を見て（Google・Instagram等）"],["sns","Instagram・SNSの投稿を見て"],["site","公式サイトを見て電話した"],["repeat","前に利用した（リピーター）"],["referral","知人の紹介・口コミ"],["corp","法人・代車（保険会社・整備工場など）"],["ota_change","OTAで見て電話に切り替え"],["other","その他"],["unknown","聞けなかった"]];
+const ENTRY_OTA_SET=new Set(["J","R","O","S","RC","A","G","TBR","GOO","KAMUI"]);
 function ReservationForm({onAdd,onBulkAdd,vehicles,vehicleClasses,onClose,prefill,data,fleet,maintenance}){
   // SP予約番号の自動採番: SP-YYYYMMDD-NNNN
   const genSpId=()=>{
@@ -17036,6 +17039,7 @@ function ReservationForm({onAdd,onBulkAdd,vehicles,vehicleClasses,onClose,prefil
 
   const submit=()=>{
     if(!f.name||!f.lendDate||!f.returnDate){alert("予約者名・貸出日・返却日は必須です");return;}
+    if(!ENTRY_OTA_SET.has(f.ota)&&!f.entrySrc){alert("「どこで知ったか」を選んでください（お客様に聞く。聞けなかった場合は「聞けなかった」）");return;}
     if(f.vehicleCode&&f.lendDate&&f.returnDate){
       const tmpRes={id:f.id||"_tmp",lendDate:f.lendDate,returnDate:f.returnDate,status:"confirmed"};
       const conflict=data.find(r=>r.id!==tmpRes.id&&r.status!=="cancelled"&&fleet[r.id]===f.vehicleCode&&norm(r.lendDate)<=norm(tmpRes.returnDate)&&norm(r.returnDate)>=norm(tmpRes.lendDate));
@@ -17121,6 +17125,7 @@ function ReservationForm({onAdd,onBulkAdd,vehicles,vehicleClasses,onClose,prefil
           <div><label className="text-xs text-gray-500">補償プラン</label><select value={f.insurance} onChange={e=>upF("insurance",e.target.value)} className="input-s"><option>基本</option><option>免責</option><option>フル</option><option>なし</option></select></div>
           <div><label className="text-xs text-gray-500">OTA（予約経路）</label><select value={f.ota} onChange={e=>upF("ota",e.target.value)} className="input-s">{Object.entries(OTA).map(([k,o])=><option key={k} value={k}>{o.name}</option>)}</select></div>
         </div>
+        {!ENTRY_OTA_SET.has(f.ota)&&<div><label className="text-xs font-bold" style={{color:f.entrySrc?"#64748b":"#dc2626"}}>どこで知ったか（必須・お客様に聞く）</label><select value={f.entrySrc||""} onChange={e=>upF("entrySrc",e.target.value)} className="input-s" style={f.entrySrc?{}:{borderColor:"#dc2626"}}><option value="">選んでください</option>{ENTRY_SRC_OPTS.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></div>}
         <div><label className="text-xs text-gray-500">予約番号</label><input value={f.id} onChange={e=>upF("id",e.target.value)} className="input-s"/></div>
         {/* 料金内訳セクション */}
         <div style={{background:"#f8fafc",borderRadius:8,padding:"10px 12px",border:"1px solid #e2e8f0"}}>
@@ -25101,7 +25106,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.616-BT";
+const APP_VERSION="v1.0.617-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
