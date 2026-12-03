@@ -679,22 +679,68 @@ window.FIN=(function(){
       }
       return {c,cars,av,rt,full,days,u,fr,fullM,rpd,cost,addDays,addRev,gp,be,lv,why,ffull,fdays,fu:fav?frt/fav:null};
     });
-    const ORD={go:0,mid:1,no:2,na:3}; rows.sort((a,b)=>ORD[a.lv]-ORD[b.lv]||((b.gp??-1e12)-(a.gp??-1e12)));
+    // 順位（オーナー指示 2026-12-03「ランキング形式にして」）＝増車1台の見込み月粗利の大きい順（同じなら稼働率の高い順）。判定なしは順位なしで最後
+    rows.sort((a,b)=>((a.lv==="na")-(b.lv==="na"))||((b.gp??-1e12)-(a.gp??-1e12))||((b.u??0)-(a.u??0)));
+    let rk=0; rows.forEach(r=>{r.rank=r.lv==="na"?null:++rk;});
+    const medal=n=>n==null?'—':n===1?'🥇 1位':n===2?'🥈 2位':n===3?'🥉 3位':n+'位';
+    // 判定の理由（オーナー指示 2026-12-03「各クラスを判定した理由も必ず明記して」）＝要件ごとに 満たす✓／満たさない✗ と実際の数字、最後に結論
+    const ok=b=>b?'<b class="ok">✓</b>':'<b class="ng">✗</b>';
+    rows.forEach(r=>{
+      if(r.lv==="na"){r.reason=!r.cars.length?"今の台数が0台のため判定しない":"③ 出せる台日 "+r.av+"台日 ＜ "+P.minAv+"台日 "+ok(false)+" → 実績が少なすぎるため判定しない";return;}
+      const uP=Math.round(r.u*100), lim=Math.round(r.cost*0.3), gpOk=r.gp>0;
+      const c1="① 稼働率 "+uP+"% "+(r.u>=P.uHi/100?"≧":"＜")+" "+P.uHi+"% "+ok(r.u>=P.uHi/100);
+      const c2="② 見込み月粗利 "+yen(r.gp)+" "+(gpOk?"＞":"≦")+" 0円 "+ok(gpOk);
+      const c3="③ 出せる台日 "+r.av+" ≧ "+P.minAv+" "+ok(true);
+      let concl;
+      if(r.lv==="go")concl="①②③をすべて満たすため <b>増車推奨</b>";
+      else if(r.lv==="mid")concl=(r.u>=P.uMid/100&&gpOk&&r.u<P.uHi/100)?"①は満たさないが、稼働率 "+uP+"% ≧ "+P.uMid+"% かつ ②を満たす（検討の要件 a）ため <b>検討</b>"
+        :"②は満たさないが、稼働率 "+uP+"% ≧ "+P.uHi+"% かつ 赤字 "+yen(-r.gp)+" が1台の月コストの30%（"+yen(lim)+"）以内（検討の要件 b）ため <b>検討</b>";
+      else{const w=[];if(r.u<P.uMid/100)w.push("稼働率 "+uP+"% が "+P.uMid+"% 未満");else if(r.u<P.uHi/100&&!gpOk)w.push("稼働率が "+P.uHi+"% 未満で見込み粗利もマイナス");if(r.u>=P.uHi/100&&!gpOk&&r.gp<-lim)w.push("赤字 "+yen(-r.gp)+" が1台の月コストの30%（"+yen(lim)+"）を超える");
+        if(!w.length&&!gpOk)w.push("見込み粗利がマイナス");concl=w.join("・")+"ため <b>見送り</b>";}
+      const hint=!gpOk&&r.be!=null?"（黒字には満車日が月 "+(Math.round(r.be*10)/10)+"日必要・今は月 "+(Math.round(r.fullM*10)/10)+"日）":"";
+      r.reason=c1+"　"+c2+"　"+c3+"<br>→ "+concl+hint;
+    });
     const LB={go:["増車推奨","#15803d","#f0fdf4"],mid:["検討","#b45309","#fffbeb"],no:["見送り","#78716c","#f5f5f4"],na:["判定なし","#a8a29e","#fafaf9"]};
     const pct=x=>x==null?'—':Math.round(x*100)+'%';
     let h='<div class="fn-period">判定に使う実績　<b>'+(+VPL_FROM.slice(0,4))+'年'+(+VPL_FROM.slice(5))+'月1日 〜 '+jd(y)+'</b>（昨日まで・返却済みかどうかに関係なく、その日に貸し出していたかで数える）<small>先行の参考＝今日〜'+jd(f60)+'（60日）に入っている予約</small></div>';
-    // 判定ルール（変更可・この端末に保存）
-    h+='<div class="fn-h">判定のしかた</div><div class="upc-rule">'
-      +'<div><b>増車推奨</b>＝稼働率が <input class="upc-in" data-k="uHi" value="'+P.uHi+'">% 以上 <b>かつ</b> 増車1台の見込み月粗利がプラス</div>'
-      +'<div><b>検討</b>＝稼働率 <input class="upc-in" data-k="uMid" value="'+P.uMid+'">% 以上で見込み粗利プラス、または稼働率は高いが見込み粗利が少しマイナス（1台の月コストの3割以内）</div>'
-      +'<div><b>増車1台の見込み月粗利</b>＝満車日数（月あたり）× 獲得率 <input class="upc-in" data-k="g" value="'+P.g+'">% × 1日あたり単価 ×（1 − 手数料 <input class="upc-in" data-k="fee" value="'+P.fee+'">%）− 1台の月コスト（リース＋保険＋車検予算÷12＋点検予算÷6＝そのクラスの今の車の平均）</div>'
-      +'<div class="upc-sm">満車日＝そのクラスの出せる車が全部貸し出されていた日（それ以上の予約は受けられなかった日）。増車して取れるのは、この日に断っていた可能性のある需要だけ、という考え方です（大手レンタカー会社の車両計画と同じ）。獲得率＝満車日にもう1台あれば埋まると見込む割合。出せる台日が <input class="upc-in" data-k="minAv" value="'+P.minAv+'"> 未満のクラスは判定しません。数字を変えるとこの端末だけに保存されます。<button class="btn upc-reset">既定に戻す</button></div></div>';
+    // 要件＝定義（オーナー指示 2026-12-03「必ず要件＝定義を明記して」）。判定の要件と、使う言葉の定義（式・データの出どころ）を表で出す。数字の入力欄は変更可・この端末に保存
+    const IN=k=>'<input class="upc-in" data-k="'+k+'" value="'+P[k]+'">';
+    h+='<div class="fn-h">判定の要件</div><div class="fn-tw"><table class="fn-t upc-def"><thead><tr><th>判定</th><th>要件（すべて満たすこと）</th></tr></thead><tbody>'
+      +'<tr><th><span class="upc-tag" style="background:#f0fdf4;color:#15803d">増車推奨</span></th><td>① 稼働率 ≧ '+IN("uHi")+'%　② 増車1台の見込み月粗利 ＞ 0円　③ 出せる台日 ≧ '+IN("minAv")+'台日</td></tr>'
+      +'<tr><th><span class="upc-tag" style="background:#fffbeb;color:#b45309">検討</span></th><td>③を満たし、次のどちらか：(a) 稼働率 ≧ '+IN("uMid")+'% かつ 見込み月粗利 ＞ 0円　(b) 稼働率 ≧ '+P.uHi+'% かつ 見込み月粗利 ≧ −（1台の月コスト × 30%）</td></tr>'
+      +'<tr><th><span class="upc-tag" style="background:#f5f5f4;color:#78716c">見送り</span></th><td>③を満たし、増車推奨・検討のどちらにも当たらない</td></tr>'
+      +'<tr><th><span class="upc-tag" style="background:#fafaf9;color:#a8a29e">判定なし</span></th><td>今の台数が0台、または 出せる台日 ＜ '+P.minAv+'台日（実績が少なすぎる）</td></tr>'
+      +'</tbody></table></div>';
+    const DEF=[
+      ["実績期間",'2026年'+(+VPL_FROM.slice(5))+'月1日 〜 昨日（'+jd(y)+'）',"—"],
+      ["先行期間",'今日 〜 60日後（'+jd(t)+'〜'+jd(f60)+'）。判定には使わず参考に表示',"—"],
+      ["出せる車（その日）","そのクラスの車のうち、①その月の稼働フラグがON（未設定は車の有効フラグ）②運用期間内（入替の開始日〜終了日）③稼働開始日以降 ④配車表のメンテ枠（車検・点検・修理・安全在庫など）が入っていない車。送迎車は除く","配車表（車両・稼働フラグ・メンテ枠）"],
+      ["貸し出していた車（その日）","出せる車のうち、その日が貸出日〜返却日に入る予約（キャンセル除く）が配車されている車。1日1台は1回だけ数える","配車表（予約・配車）"],
+      ["出せる台日","実績期間の毎日の「出せる車」の台数の合計","同上"],
+      ["貸出台日","実績期間の毎日の「貸し出していた車」の台数の合計","同上"],
+      ["稼働率","貸出台日 ÷ 出せる台日（時間ベース。Hertz・Avis の Vehicle Utilization と同じ考え方）","同上"],
+      ["満車日","出せる車が1台以上あり、貸し出していた車 ≧ 出せる車 の日（そのクラスはそれ以上の予約を受けられなかった日）","同上"],
+      ["満車日（月あたり）","満車日数 ÷ 実績期間の日数 × 30","同上"],
+      ["1日あたり単価","11月〜今月に返却した予約の売上 ÷ その予約の貸出台日（売上＝基本料金＋オプション−割引、どちらも0なら料金。キャンセル除く）","配車表（予約）＝車両別損益と同じ"],
+      ["1台の月コスト","そのクラスの今の車の平均（リース月額 ＋ 保険月額 ＋ 車検予算 ÷ 12 ＋ 点検予算 ÷ 6）。リースは税別","車両リスト（車両マスター）"],
+      ["獲得率",IN("g")+'%：満車日にもう1台あれば、その日が埋まると見込む割合（断った予約の数が分からないための仮定）',"設定値"],
+      ["手数料",IN("fee")+'%：見込み売上から引く OTA 手数料など',"設定値"],
+      ["増車1台の見込み貸出日（月）","満車日（月あたり）× 獲得率（上限30日）","計算"],
+      ["増車1台の見込み月粗利","見込み貸出日（月）× 1日あたり単価 ×（1 − 手数料）− 1台の月コスト","計算"],
+      ["黒字に必要な満車日（月）","1台の月コスト ÷（1日あたり単価 ×（1 − 手数料））÷ 獲得率。満車日（月あたり）がこれを超えると見込み月粗利がプラスになる","計算"],
+      ["判定の理由","要件①②③を1つずつ、実際の数字と ✓（満たす）／✗（満たさない）で示し、どの要件で増車推奨・検討・見送りになったかを書く","計算"],
+      ["順位","増車1台の見込み月粗利の大きい順（同じなら稼働率の高い順）。＝1台増やしたときに一番もうかる見込みのクラスが1位。判定なしのクラスは順位をつけない","計算"],
+      ["先60日 満車日・予約済み稼働率","先行期間について、今入っている予約だけで数えた満車日と稼働率（これから予約が入るので増える）","配車表（予約）"]
+    ];
+    h+='<div class="fn-h">言葉の定義</div><div class="fn-tw"><table class="fn-t upc-def"><thead><tr><th>言葉</th><th>定義（式）</th><th>データの出どころ</th></tr></thead><tbody>'
+      +DEF.map(([a,b,c])=>'<tr><th>'+a+'</th><td>'+b+'</td><td class="src">'+c+'</td></tr>').join('')
+      +'</tbody></table></div><div class="upc-sm">入力欄の数字を変えると判定がすぐ変わり、この端末だけに保存されます。<button class="btn upc-reset">既定に戻す</button>（既定＝稼働率の目安 '+UPC_DEF.uHi+'%・'+UPC_DEF.uMid+'%、獲得率 '+UPC_DEF.g+'%、手数料 '+UPC_DEF.fee+'%、最小 '+UPC_DEF.minAv+'台日）</div>';
     // 推奨カード
     const go=rows.filter(r=>r.lv==="go"||r.lv==="mid");
-    h+='<div class="fn-h">増車候補</div>'+(go.length?'<div class="upc-cards">'+go.map(r=>{const L=LB[r.lv];return '<div class="upc-card" style="border-top:4px solid '+L[1]+'"><div class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</div><div class="upc-cls">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></div><div class="upc-gp">増車1台の見込み <b class="'+(r.gp<0?'neg':'')+'">'+yen(r.gp)+'</b>/月</div><ul>'+r.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="upc-sm">今 '+r.cars.length+'台・1日あたり単価 '+yen(r.rpd)+'・1台の月コスト '+yen(r.cost)+'</div></div>';}).join('')+'</div>':'<div class="fn-empty">今の実績では、増車推奨・検討のクラスはありません。</div>');
+    h+='<div class="fn-h">増車候補</div>'+(go.length?'<div class="upc-cards">'+go.map(r=>{const L=LB[r.lv];return '<div class="upc-card" style="border-top:4px solid '+L[1]+'"><div class="upc-rk">'+medal(r.rank)+'</div><div class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</div><div class="upc-cls">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></div><div class="upc-gp">増車1台の見込み <b class="'+(r.gp<0?'neg':'')+'">'+yen(r.gp)+'</b>/月</div><div class="upc-why">'+r.reason+'</div><ul>'+r.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="upc-sm">今 '+r.cars.length+'台・1日あたり単価 '+yen(r.rpd)+'・1台の月コスト '+yen(r.cost)+'</div></div>';}).join('')+'</div>':'<div class="fn-empty">今の実績では、増車推奨・検討のクラスはありません。</div>');
     // 全クラス表
-    h+='<div class="fn-h">全クラスの判定</div><div class="fn-tw"><table class="fn-t fn-upc"><thead><tr><th class="nm">クラス</th><th>判定</th><th>台数</th><th>稼働率</th><th>満車日</th><th>満車日<small>（月あたり）</small></th><th>1日あたり単価</th><th>1台の月コスト</th><th>増車1台の<br>見込み貸出日<small>（月）</small></th><th>増車1台の<br>見込み月粗利</th><th>黒字に必要な<br>満車日<small>（月）</small></th><th>先60日<br>満車日</th><th>先60日<br>予約済み稼働率</th></tr></thead><tbody>'
-      +rows.map(r=>{const L=LB[r.lv];return '<tr><th class="nm">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></th><td><span class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</span></td><td>'+r.cars.length+'台</td><td>'+pct(r.u)+'</td><td>'+r.full+'/'+r.days+'日</td><td>'+(Math.round(r.fullM*10)/10)+'日</td><td>'+(r.rpd==null?'—':yen(r.rpd))+'</td><td>'+(r.cost==null?'—':yen(r.cost))+'</td><td>'+(Math.round(r.addDays*10)/10)+'日</td><td class="b'+(r.gp<0?' neg':'')+'">'+(r.gp==null?'—':yen(r.gp))+'</td><td>'+(r.be==null?'—':(Math.round(r.be*10)/10)+'日')+'</td><td>'+r.ffull+'日</td><td>'+pct(r.fu)+'</td></tr>';}).join('')
+    h+='<div class="fn-h">増車ランキング（全クラス） <small>増車1台の見込み月粗利の大きい順</small></div><div class="fn-tw"><table class="fn-t fn-upc"><thead><tr><th>順位</th><th class="nm">クラス</th><th>判定</th><th>台数</th><th>稼働率</th><th>満車日</th><th>満車日<small>（月あたり）</small></th><th>1日あたり単価</th><th>1台の月コスト</th><th>増車1台の<br>見込み貸出日<small>（月）</small></th><th>増車1台の<br>見込み月粗利</th><th>黒字に必要な<br>満車日<small>（月）</small></th><th>先60日<br>満車日</th><th>先60日<br>予約済み稼働率</th><th class="rs">判定の理由</th></tr></thead><tbody>'
+      +rows.map(r=>{const L=LB[r.lv];return '<tr'+(r.rank&&r.rank<=3?' class="top3"':'')+'><td class="b rkc">'+medal(r.rank)+'</td><th class="nm">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></th><td><span class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</span></td><td>'+r.cars.length+'台</td><td>'+pct(r.u)+'</td><td>'+r.full+'/'+r.days+'日</td><td>'+(Math.round(r.fullM*10)/10)+'日</td><td>'+(r.rpd==null?'—':yen(r.rpd))+'</td><td>'+(r.cost==null?'—':yen(r.cost))+'</td><td>'+(Math.round(r.addDays*10)/10)+'日</td><td class="b'+(r.gp<0?' neg':'')+'">'+(r.gp==null?'—':yen(r.gp))+'</td><td>'+(r.be==null?'—':(Math.round(r.be*10)/10)+'日')+'</td><td>'+r.ffull+'日</td><td>'+pct(r.fu)+'</td><td class="rs">'+r.reason+'</td></tr>';}).join('')
       +'</tbody></table></div><div class="fn-note">出所：出せる台日・貸し出していた台日・満車日＝bt_class_day_view（配車表の予約・メンテ枠・稼働フラグ・稼働開始日）。1日あたり単価＝11月〜今月に返却した予約の売上÷同じ予約の貸出台日（車両別損益と同じ）。コスト＝車両リストの今の登録額。⚠️実績は'+(+VPL_FROM.slice(5))+'月からなので、季節の山（夏休み・年末年始など）はまだ入っていません。</div>';
     body.innerHTML=h;
   }
