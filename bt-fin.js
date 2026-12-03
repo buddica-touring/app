@@ -602,8 +602,11 @@ window.FIN=(function(){
     const nK=L.length, medal=i=>i===1?'🥇':i===2?'🥈':i===3?'🥉':i;
     const cell=(o,k,f)=>{const v=o.t[k];if(v==null)return '<td class="z">—</td>';const r=rank[k][o.c.id];return '<td class="'+(k==="gpc"||k==="gp"?'b':'')+(v<0?' neg':'')+(r<=3?' top':r>nK-3&&nK>5?' low':'')+'">'+f(v)+'<small class="rk">'+r+'位</small></td>';};
     const ML=m=>(+m.slice(5))+'月';
-    let h='<div class="fn-note">期間＝'+ML(months[0])+'〜'+ML(now)+'（'+months.length+'か月・'+ML(now)+'は予約込み）。クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>';
-    h+='<div class="fn-h">クラス別ランキング <small>並び順：'+K.find(k=>k[0]===CPL_SORT)[1]+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl"><thead><tr><th>順位</th><th class="nm">クラス</th><th>台数<small>（今月）</small></th>'
+    // 集計期間をはっきり出す（オーナー指示 2026-12-03「集計期間を明記して」）
+    const jd=(ym,d)=>(+ym.slice(0,4))+'年'+(+ym.slice(5))+'月'+d+'日', lastDay=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
+    let h='<div class="fn-period">集計期間　<b>'+jd(months[0],1)+' 〜 '+jd(now,lastDay(now))+'</b>（'+months.length+'か月・返却日で数える）<small>'+ML(now)+'は今日（'+todayStr().slice(5).replace('-','/')+'）時点の予約を含む見込み</small></div>'
+      +'<div class="fn-note">クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>';
+    h+='<div class="fn-h">クラス別ランキング <small>'+jd(months[0],1)+'〜'+jd(now,lastDay(now))+'・並び順：'+K.find(k=>k[0]===CPL_SORT)[1]+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl"><thead><tr><th>順位</th><th class="nm">クラス</th><th>台数<small>（今月）</small></th>'
       +K.map(([k,l])=>'<th class="srt'+(k===CPL_SORT?' on':'')+'" data-k="'+k+'">'+l+(k===CPL_SORT?' ▼':'')+'</th>').join('')
       +'<th>予約件数<small>（計）</small></th><th>売上<small>（計）</small></th><th>リース＋保険<small>（計）</small></th></tr></thead><tbody>'
       +sorted.map((o,i)=>'<tr><td class="b">'+medal(i+1)+'</td><th class="nm">'+esc(o.c.id)+' <small>'+esc(o.c.name)+'</small></th><td>'+o.t.cars+'台</td>'
@@ -612,7 +615,7 @@ window.FIN=(function(){
     const gpA=A.sales-A.cost;
     h+='<tr class="tot"><td></td><th class="nm">全クラス</th><td>'+A.cars+'台</td><td class="b">'+yen(A.carM?gpA/A.carM:0)+'</td><td>'+yen(A.carM?A.sales/A.carM:0)+'</td><td>'+(A.ad?Math.round(A.rd/A.ad*100)+'%':'—')+'</td><td>'+(A.carM?Math.round(A.n/A.carM*10)/10:0)+'件</td><td>'+(A.n?yen(A.sales/A.n):'—')+'</td><td class="b">'+yen(gpA)+'</td><td>'+A.n+'件</td><td>'+yen(A.sales)+'</td><td>'+yen(A.cost)+'</td></tr></tbody></table></div>';
     // 月別の推移（クラス×月）
-    h+='<div class="fn-h">月別（クラスごと）</div><div class="fn-tw"><table class="fn-t fn-cpl fn-cplm"><thead><tr><th rowspan="2" class="nm">クラス</th>'+months.map(m=>'<th colspan="6" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'</tr><tr>'
+    h+='<div class="fn-h">月別（クラスごと） <small>'+jd(months[0],1)+'〜'+jd(now,lastDay(now))+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl fn-cplm"><thead><tr><th rowspan="2" class="nm">クラス</th>'+months.map(m=>'<th colspan="6" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'</tr><tr>'
       +months.map(()=>'<th class="sh d">台数</th><th class="sh">件数</th><th class="sh">売上</th><th class="sh">稼働率</th><th class="sh">粗利</th><th class="sh">1台あたり粗利</th>').join('')+'</tr></thead><tbody>'
       +sorted.map(o=>'<tr><th class="nm">'+esc(o.c.id)+' <small>'+esc(o.c.name)+'</small></th>'+months.map(m=>{const x=o.m[m],gp=x.sales-x.cost;return '<td class="d">'+x.cars+'</td><td>'+x.n+'</td><td>'+yen(x.sales)+'</td><td>'+(x.ad?Math.round(x.rd/x.ad*100)+'%':'—')+'</td><td class="b'+(gp<0?' neg':'')+'">'+yen(gp)+'</td><td class="'+(gp<0?'neg':'')+'">'+(x.cars?yen(gp/x.cars):'—')+'</td>';}).join('')+'</tr>').join('')
       +'</tbody></table></div>';
