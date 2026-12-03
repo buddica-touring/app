@@ -628,5 +628,78 @@ window.FIN=(function(){
   }
   document.addEventListener("click",ev=>{const t=ev.target;if(!t)return;if(t.id==="cplReload")showCPL();const th=t.closest&&t.closest("#finCPL th.srt");if(th&&CPL){CPL_SORT=th.dataset.k;renderCPL();}});
 
-  return {showFleet,showSpend,showPL,showVPL,showCPL,summary,planFleetCosts,planPLExpenses};
+  // ===== 増車候補（オーナー指示 2026-12-03「クラス別損益からアルゴリズムで増車すべきクラスを。実績データから。リース料なども含みで」）=====
+  // 考え方（大手の指標に合わせる）：①稼働率＝貸し出していた台日÷出せる台日（Hertz・Avis の Vehicle Utilization と同じ時間ベース）
+  //   ②満車日＝そのクラスが全部出払った日＝断った可能性のある需要（取りこぼし）。増車で取れるのはこの日の需要だけ
+  //   ③1日あたり単価（RPD）＝売上÷貸し出していた台日 ④1台の月コスト＝リース＋保険＋車検予算÷12＋点検予算÷6（車両リストの維持コスト）
+  //   増車1台の見込み月粗利＝満車日数(月あたり)×獲得率×RPD×(1−手数料率) − 1台の月コスト。プラスなら「追加の1台が利益を生む」。
+  // データ＝bt_class_day_view（実績＝11/1〜昨日、先行＝今日〜60日の予約）・bt_vehicle_pl_view（売上・貸出台日）・車両リスト（コスト）。
+  const UPC_DEF={g:50,fee:15,uHi:75,uMid:65,minAv:60};
+  let UPC=null;
+  const upcCfg=()=>{try{return Object.assign({},UPC_DEF,JSON.parse(localStorage.getItem("bt_upc_cfg")||"{}"));}catch(e){return Object.assign({},UPC_DEF);}};
+  async function showUPC(){
+    const body=$("finUPC"); if(!body)return;
+    body.innerHTML='<div class="fn-empty">読み込み中…</div>';
+    try{
+      const t=todayStr(), y=new Date(Date.parse(t)-864e5).toISOString().slice(0,10), f60=new Date(Date.parse(t)+59*864e5).toISOString().slice(0,10);
+      const [V,pl,past,fut]=await Promise.all([loadVehicles(),
+        sb.rpc("bt_vehicle_pl_view",{p_key:VIEW_KEY,p_from:VPL_FROM+"-01"}),
+        sb.rpc("bt_class_day_view",{p_key:VIEW_KEY,p_from:VPL_FROM+"-01",p_to:y}),
+        sb.rpc("bt_class_day_view",{p_key:VIEW_KEY,p_from:t,p_to:f60})]);
+      [pl,past,fut].forEach(r=>{if(r.error)throw r.error;});
+      UPC={V,pl:pl.data||[],past:past.data||[],fut:fut.data||[],t,y,f60}; renderUPC();
+    }catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+  }
+  function renderUPC(){
+    const {V,pl,past,fut,t,y,f60}=UPC, body=$("finUPC"), P=upcCfg(), now=ymNow();
+    const jd=s=>(+s.slice(5,7))+'/'+(+s.slice(8,10));
+    const vt={}; V.vs.forEach(v=>vt[v.code]=v);
+    const cls=V.classes.map(c=>({c,cars:fleetOf(V,now).filter(v=>v.type===c.id&&opFrac(v,now)>0)}));
+    const sum=(arr,k,f)=>arr.filter(f).reduce((s,x)=>s+(+x[k]||0),0);
+    const rows=cls.map(({c,cars})=>{
+      const P1=past.filter(x=>x.cls===c.id), F1=fut.filter(x=>x.cls===c.id);
+      const av=sum(P1,'av',()=>1), rt=sum(P1,'rt',()=>1), full=sum(P1,'full',()=>1), days=sum(P1,'days',()=>1);
+      const fav=sum(F1,'av',()=>1), frt=sum(F1,'rt',()=>1), ffull=sum(F1,'full',()=>1), fdays=sum(F1,'days',()=>1);
+      let sales=0, rdays=0; pl.forEach(x=>{const v=vt[x.code];if(v&&v.type===c.id&&x.ym<=now){sales+=+x.sales||0;rdays+=+x.days||0;}});
+      const rpd=rdays?sales/rdays:null, cost=cars.length?cars.reduce((s,v)=>s+monthlyOf(v),0)/cars.length:null;
+      const u=av?rt/av:null, fr=days?full/days:null, fullM=days?full/days*30:0;
+      const addDays=Math.min(30,fullM*P.g/100), addRev=rpd!=null?addDays*rpd*(1-P.fee/100):null;
+      const gp=(addRev!=null&&cost!=null)?addRev-cost:null;
+      const be=(rpd&&cost!=null)?cost/(rpd*(1-P.fee/100))/(P.g/100):null;   // 損益分岐に必要な満車日数（月あたり）
+      let lv,why=[];
+      if(!cars.length){lv="na";why.push("今の台数が0台");}
+      else if(av<P.minAv){lv="na";why.push("実績が少ない（出せる台日 "+av+" ＜ "+P.minAv+"）");}
+      else{
+        const okU=u>=P.uHi/100, midU=u>=P.uMid/100, okG=gp!=null&&gp>0;
+        if(okU&&okG)lv="go";else if((midU&&okG)||(okU&&gp!=null&&gp>-cost*0.3))lv="mid";else lv="no";
+        why.push("稼働率 "+Math.round(u*100)+"%"+(okU?"（目安 "+P.uHi+"% 以上）":midU?"（"+P.uMid+"〜"+P.uHi+"%）":"（"+P.uMid+"% 未満）"));
+        why.push("満車 "+full+"日／"+days+"日（月あたり "+(Math.round(fullM*10)/10)+"日）");
+        why.push(gp==null?"単価かコストが不明":"増車1台の見込み月粗利 "+yen(gp)+(be!=null?"（黒字に必要な満車日：月 "+(Math.round(be*10)/10)+"日）":""));
+        if(fdays)why.push("先60日の予約で満車 "+ffull+"日・予約済み稼働率 "+(fav?Math.round(frt/fav*100):0)+"%");
+      }
+      return {c,cars,av,rt,full,days,u,fr,fullM,rpd,cost,addDays,addRev,gp,be,lv,why,ffull,fdays,fu:fav?frt/fav:null};
+    });
+    const ORD={go:0,mid:1,no:2,na:3}; rows.sort((a,b)=>ORD[a.lv]-ORD[b.lv]||((b.gp??-1e12)-(a.gp??-1e12)));
+    const LB={go:["増車推奨","#15803d","#f0fdf4"],mid:["検討","#b45309","#fffbeb"],no:["見送り","#78716c","#f5f5f4"],na:["判定なし","#a8a29e","#fafaf9"]};
+    const pct=x=>x==null?'—':Math.round(x*100)+'%';
+    let h='<div class="fn-period">判定に使う実績　<b>'+(+VPL_FROM.slice(0,4))+'年'+(+VPL_FROM.slice(5))+'月1日 〜 '+jd(y)+'</b>（昨日まで・返却済みかどうかに関係なく、その日に貸し出していたかで数える）<small>先行の参考＝今日〜'+jd(f60)+'（60日）に入っている予約</small></div>';
+    // 判定ルール（変更可・この端末に保存）
+    h+='<div class="fn-h">判定のしかた</div><div class="upc-rule">'
+      +'<div><b>増車推奨</b>＝稼働率が <input class="upc-in" data-k="uHi" value="'+P.uHi+'">% 以上 <b>かつ</b> 増車1台の見込み月粗利がプラス</div>'
+      +'<div><b>検討</b>＝稼働率 <input class="upc-in" data-k="uMid" value="'+P.uMid+'">% 以上で見込み粗利プラス、または稼働率は高いが見込み粗利が少しマイナス（1台の月コストの3割以内）</div>'
+      +'<div><b>増車1台の見込み月粗利</b>＝満車日数（月あたり）× 獲得率 <input class="upc-in" data-k="g" value="'+P.g+'">% × 1日あたり単価 ×（1 − 手数料 <input class="upc-in" data-k="fee" value="'+P.fee+'">%）− 1台の月コスト（リース＋保険＋車検予算÷12＋点検予算÷6＝そのクラスの今の車の平均）</div>'
+      +'<div class="upc-sm">満車日＝そのクラスの出せる車が全部貸し出されていた日（それ以上の予約は受けられなかった日）。増車して取れるのは、この日に断っていた可能性のある需要だけ、という考え方です（大手レンタカー会社の車両計画と同じ）。獲得率＝満車日にもう1台あれば埋まると見込む割合。出せる台日が <input class="upc-in" data-k="minAv" value="'+P.minAv+'"> 未満のクラスは判定しません。数字を変えるとこの端末だけに保存されます。<button class="btn upc-reset">既定に戻す</button></div></div>';
+    // 推奨カード
+    const go=rows.filter(r=>r.lv==="go"||r.lv==="mid");
+    h+='<div class="fn-h">増車候補</div>'+(go.length?'<div class="upc-cards">'+go.map(r=>{const L=LB[r.lv];return '<div class="upc-card" style="border-top:4px solid '+L[1]+'"><div class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</div><div class="upc-cls">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></div><div class="upc-gp">増車1台の見込み <b class="'+(r.gp<0?'neg':'')+'">'+yen(r.gp)+'</b>/月</div><ul>'+r.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="upc-sm">今 '+r.cars.length+'台・1日あたり単価 '+yen(r.rpd)+'・1台の月コスト '+yen(r.cost)+'</div></div>';}).join('')+'</div>':'<div class="fn-empty">今の実績では、増車推奨・検討のクラスはありません。</div>');
+    // 全クラス表
+    h+='<div class="fn-h">全クラスの判定</div><div class="fn-tw"><table class="fn-t fn-upc"><thead><tr><th class="nm">クラス</th><th>判定</th><th>台数</th><th>稼働率</th><th>満車日</th><th>満車日<small>（月あたり）</small></th><th>1日あたり単価</th><th>1台の月コスト</th><th>増車1台の<br>見込み貸出日<small>（月）</small></th><th>増車1台の<br>見込み月粗利</th><th>黒字に必要な<br>満車日<small>（月）</small></th><th>先60日<br>満車日</th><th>先60日<br>予約済み稼働率</th></tr></thead><tbody>'
+      +rows.map(r=>{const L=LB[r.lv];return '<tr><th class="nm">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></th><td><span class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</span></td><td>'+r.cars.length+'台</td><td>'+pct(r.u)+'</td><td>'+r.full+'/'+r.days+'日</td><td>'+(Math.round(r.fullM*10)/10)+'日</td><td>'+(r.rpd==null?'—':yen(r.rpd))+'</td><td>'+(r.cost==null?'—':yen(r.cost))+'</td><td>'+(Math.round(r.addDays*10)/10)+'日</td><td class="b'+(r.gp<0?' neg':'')+'">'+(r.gp==null?'—':yen(r.gp))+'</td><td>'+(r.be==null?'—':(Math.round(r.be*10)/10)+'日')+'</td><td>'+r.ffull+'日</td><td>'+pct(r.fu)+'</td></tr>';}).join('')
+      +'</tbody></table></div><div class="fn-note">出所：出せる台日・貸し出していた台日・満車日＝bt_class_day_view（配車表の予約・メンテ枠・稼働フラグ・稼働開始日）。1日あたり単価＝11月〜今月に返却した予約の売上÷同じ予約の貸出台日（車両別損益と同じ）。コスト＝車両リストの今の登録額。⚠️実績は'+(+VPL_FROM.slice(5))+'月からなので、季節の山（夏休み・年末年始など）はまだ入っていません。</div>';
+    body.innerHTML=h;
+  }
+  document.addEventListener("change",ev=>{const el=ev.target;if(!el.matches||!el.matches("#finUPC .upc-in"))return;const P=upcCfg(),k=el.dataset.k,n=parseFloat(el.value);if(!isFinite(n))return;P[k]=n;try{localStorage.setItem("bt_upc_cfg",JSON.stringify(P));}catch(e){}if(UPC)renderUPC();});
+  document.addEventListener("click",ev=>{const t=ev.target;if(!t)return;if(t.id==="upcReload")showUPC();if(t.classList&&t.classList.contains("upc-reset")){try{localStorage.removeItem("bt_upc_cfg");}catch(e){}if(UPC)renderUPC();}});
+
+  return {showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
 })();
