@@ -546,10 +546,10 @@ window.FIN=(function(){
     const gross=(vs)=>months.reduce((a,m)=>add(a,sumOf(vs,m)),zero());
     const tds=c=>'<td class="d">'+(c.days||'<span class="z">0</span>')+'</td><td>'+(c.sales?yen(c.sales):'<span class="z">¥0</span>')+'</td><td>'+(c.cost?yen(c.cost):'<span class="z">¥0</span>')+'</td><td class="b'+(c.gp<0?' neg':'')+'">'+yen(c.gp)+'</td>';
     const ML=m=>(+m.slice(5))+'月';
-    const head=first=>'<thead><tr><th rowspan="2">'+first+'</th>'+months.map(m=>'<th colspan="4" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'<th colspan="4" class="mh g">グロス（'+ML(months[0])+'〜）</th></tr><tr>'
+    const head=first=>'<thead><tr><th rowspan="2">'+first+'</th>'+months.map(m=>'<th colspan="4" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'<th colspan="4" class="mh g">グロス（'+ML(months[0])+'〜）</th><th rowspan="2" class="mh av">月平均<br>粗利<small>（'+months.length+'か月）</small></th></tr><tr>'
       +months.concat(["g"]).map(m=>'<th class="sh'+(m==="g"?' g':'')+'">稼働日</th><th class="sh'+(m==="g"?' g':'')+'">売上</th><th class="sh'+(m==="g"?' g':'')+'">リース＋保険</th><th class="sh'+(m==="g"?' g':'')+'">粗利</th>').join('')+'</tr></thead>';
-    const line=(label,vs,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'><th class="nm">'+label+'</th>'+months.map(m=>tds(sumOf(vs,m))).join('')+tds(gross(vs)).replace(/<td/g,'<td data-g="1"')+'</tr>';
-    let h='<div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています。粗利＝売上−（リース＋保険）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>';
+    const line=(label,vs,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'><th class="nm">'+label+'</th>'+months.map(m=>tds(sumOf(vs,m))).join('')+tds(gross(vs)).replace(/<td/g,'<td data-g="1"')+(g=>'<td class="b av'+(g<0?' neg':'')+'">'+yen(g/months.length)+'</td>')(gross(vs).gp)+'</tr>';   // 月平均粗利＝グロス粗利÷表示している月数（オーナー指示 2026-12-03）
+    let h='<div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています。粗利＝売上−（リース＋保険）。月平均粗利＝グロスの粗利÷表示している月数（今月を含む）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>';
     // 全体
     h+='<div class="fn-h">全車の合計</div><div class="fn-tw"><table class="fn-t fn-vpl">'+head("")+'<tbody>'
       +["BUDDICA","HDM"].map(b=>{const l=list.filter(v=>normBrand(v.brand)===b);return l.length?line(BRL[b]+' <small>'+l.length+'台</small>',l,"sub"):'';}).join('')
@@ -559,7 +559,7 @@ window.FIN=(function(){
       h+='<div class="fn-bh" style="background:'+BRC[b]+'">'+BRL[b]+' <small>計 '+l.length+'台・グロス粗利 '+yen(g.gp)+'</small></div>';
       h+='<div class="fn-tw"><table class="fn-t fn-vpl">'+head("車種名")+'<tbody>';
       V.classes.forEach(c=>{const gv=l.filter(v=>v.type===c.id); if(!gv.length)return;
-        h+='<tr class="cg"><th colspan="'+(1+(months.length+1)*4)+'">'+esc(c.id)+' '+esc(c.name)+' <small>'+gv.length+'台</small></th></tr>';
+        h+='<tr class="cg"><th colspan="'+(2+(months.length+1)*4)+'">'+esc(c.id)+' '+esc(c.name)+' <small>'+gv.length+'台</small></th></tr>';
         gv.forEach(v=>{h+=line(esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':''),[v],"");});
         h+=line(esc(c.id)+' 小計',gv,"sub");
       });
