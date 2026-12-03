@@ -685,27 +685,22 @@ window.FIN=(function(){
     const medal=n=>n==null?'—':n===1?'🥇 1位':n===2?'🥈 2位':n===3?'🥉 3位':n+'位';
     // 判定の理由（オーナー指示 2026-12-03「各クラスを判定した理由も必ず明記して」）＝要件ごとに 満たす✓／満たさない✗ と実際の数字、最後に結論
     const ok=b=>b?'<b class="ok">✓</b>':'<b class="ng">✗</b>';
+    // 判定の理由（短く・オーナー指摘「テキスト多すぎ」）：要件①②③を数字と✓✗のチップで、結論は一言
+    const chip=(t,b)=>'<span class="upc-chip '+(b?'y':'n')+'">'+t+' '+(b?'✓':'✗')+'</span>';
     rows.forEach(r=>{
-      if(r.lv==="na"){r.reason=!r.cars.length?"今の台数が0台のため判定しない":"③ 出せる台日 "+r.av+"台日 ＜ "+P.minAv+"台日 "+ok(false)+" → 実績が少なすぎるため判定しない";return;}
-      const uP=Math.round(r.u*100), lim=Math.round(r.cost*0.3), gpOk=r.gp>0;
-      const c1="① 稼働率 "+uP+"% "+(r.u>=P.uHi/100?"≧":"＜")+" "+P.uHi+"% "+ok(r.u>=P.uHi/100);
-      const c2="② 見込み月粗利 "+yen(r.gp)+" "+(gpOk?"＞":"≦")+" 0円 "+ok(gpOk);
-      const c3="③ 出せる台日 "+r.av+" ≧ "+P.minAv+" "+ok(true);
-      let concl;
-      if(r.lv==="go")concl="①②③をすべて満たすため <b>増車推奨</b>";
-      else if(r.lv==="mid")concl=(r.u>=P.uMid/100&&gpOk&&r.u<P.uHi/100)?"①は満たさないが、稼働率 "+uP+"% ≧ "+P.uMid+"% かつ ②を満たす（検討の要件 a）ため <b>検討</b>"
-        :"②は満たさないが、稼働率 "+uP+"% ≧ "+P.uHi+"% かつ 赤字 "+yen(-r.gp)+" が1台の月コストの30%（"+yen(lim)+"）以内（検討の要件 b）ため <b>検討</b>";
-      else{const w=[];if(r.u<P.uMid/100)w.push("稼働率 "+uP+"% が "+P.uMid+"% 未満");else if(r.u<P.uHi/100&&!gpOk)w.push("稼働率が "+P.uHi+"% 未満で見込み粗利もマイナス");if(r.u>=P.uHi/100&&!gpOk&&r.gp<-lim)w.push("赤字 "+yen(-r.gp)+" が1台の月コストの30%（"+yen(lim)+"）を超える");
-        if(!w.length&&!gpOk)w.push("見込み粗利がマイナス");concl=w.join("・")+"ため <b>見送り</b>";}
-      const hint=!gpOk&&r.be!=null?"（黒字には満車日が月 "+(Math.round(r.be*10)/10)+"日必要・今は月 "+(Math.round(r.fullM*10)/10)+"日）":"";
-      r.reason=c1+"　"+c2+"　"+c3+"<br>→ "+concl+hint;
+      if(r.lv==="na"){r.reason=!r.cars.length?'台数0台':chip('実績 '+r.av+'台日',false)+' 少なすぎ';r.short=r.reason;return;}
+      const uOk=r.u>=P.uHi/100, gOk=r.gp>0, lim=Math.round(r.cost*0.3);
+      const chips=chip('稼働率 '+Math.round(r.u*100)+'%',uOk)+chip('粗利 '+yen(r.gp),gOk)+chip('実績 '+r.av+'台日',true);
+      const concl=r.lv==="go"?'全部✓':r.lv==="mid"?(gOk?'稼働率'+P.uMid+'%以上で粗利プラス':'赤字が月コストの30%以内'):(r.u<P.uMid/100?'稼働率が低い':!gOk?'粗利マイナス':'');
+      const be=!gOk&&r.be!=null?'<span class="upc-be">黒字には満車 月'+(Math.round(r.be*10)/10)+'日（今 '+(Math.round(r.fullM*10)/10)+'日）</span>':'';
+      r.reason=chips+'<span class="upc-cc">→ '+concl+'</span>'+be;
     });
     const LB={go:["増車推奨","#15803d","#f0fdf4"],mid:["検討","#b45309","#fffbeb"],no:["見送り","#78716c","#f5f5f4"],na:["判定なし","#a8a29e","#fafaf9"]};
     const pct=x=>x==null?'—':Math.round(x*100)+'%';
-    let h='<div class="fn-period">判定に使う実績　<b>'+(+VPL_FROM.slice(0,4))+'年'+(+VPL_FROM.slice(5))+'月1日 〜 '+jd(y)+'</b>（昨日まで・返却済みかどうかに関係なく、その日に貸し出していたかで数える）<small>先行の参考＝今日〜'+jd(f60)+'（60日）に入っている予約</small></div>';
+    let h='<div class="fn-period">実績　<b>'+(+VPL_FROM.slice(0,4))+'年'+(+VPL_FROM.slice(5))+'月1日 〜 '+jd(y)+'</b><small>先60日＝今日〜'+jd(f60)+'の予約（参考）</small></div>';
     // 要件＝定義（オーナー指示 2026-12-03「必ず要件＝定義を明記して」）。判定の要件と、使う言葉の定義（式・データの出どころ）を表で出す。数字の入力欄は変更可・この端末に保存
     const IN=k=>'<input class="upc-in" data-k="'+k+'" value="'+P[k]+'">';
-    h+='<div class="fn-h">判定の要件</div><div class="fn-tw"><table class="fn-t upc-def"><thead><tr><th>判定</th><th>要件（すべて満たすこと）</th></tr></thead><tbody>'
+    h+='<details class="upc-fold"><summary>判定の要件と言葉の定義（式・データの出どころ）</summary><div class="fn-h">判定の要件</div><div class="fn-tw"><table class="fn-t upc-def"><thead><tr><th>判定</th><th>要件（すべて満たすこと）</th></tr></thead><tbody>'
       +'<tr><th><span class="upc-tag" style="background:#f0fdf4;color:#15803d">増車推奨</span></th><td>① 稼働率 ≧ '+IN("uHi")+'%　② 増車1台の見込み月粗利 ＞ 0円　③ 出せる台日 ≧ '+IN("minAv")+'台日</td></tr>'
       +'<tr><th><span class="upc-tag" style="background:#fffbeb;color:#b45309">検討</span></th><td>③を満たし、次のどちらか：(a) 稼働率 ≧ '+IN("uMid")+'% かつ 見込み月粗利 ＞ 0円　(b) 稼働率 ≧ '+P.uHi+'% かつ 見込み月粗利 ≧ −（1台の月コスト × 30%）</td></tr>'
       +'<tr><th><span class="upc-tag" style="background:#f5f5f4;color:#78716c">見送り</span></th><td>③を満たし、増車推奨・検討のどちらにも当たらない</td></tr>'
@@ -734,14 +729,15 @@ window.FIN=(function(){
     ];
     h+='<div class="fn-h">言葉の定義</div><div class="fn-tw"><table class="fn-t upc-def"><thead><tr><th>言葉</th><th>定義（式）</th><th>データの出どころ</th></tr></thead><tbody>'
       +DEF.map(([a,b,c])=>'<tr><th>'+a+'</th><td>'+b+'</td><td class="src">'+c+'</td></tr>').join('')
-      +'</tbody></table></div><div class="upc-sm">入力欄の数字を変えると判定がすぐ変わり、この端末だけに保存されます。<button class="btn upc-reset">既定に戻す</button>（既定＝稼働率の目安 '+UPC_DEF.uHi+'%・'+UPC_DEF.uMid+'%、獲得率 '+UPC_DEF.g+'%、手数料 '+UPC_DEF.fee+'%、最小 '+UPC_DEF.minAv+'台日）</div>';
+      +'</tbody></table></div><div class="upc-sm">入力欄の数字を変えると判定がすぐ変わり、この端末だけに保存されます。<button class="btn upc-reset">既定に戻す</button>（既定＝稼働率の目安 '+UPC_DEF.uHi+'%・'+UPC_DEF.uMid+'%、獲得率 '+UPC_DEF.g+'%、手数料 '+UPC_DEF.fee+'%、最小 '+UPC_DEF.minAv+'台日）</div></details>';
+    h+='<div class="upc-one">判定＝<b>増車1台の見込み月粗利</b>（満車日×獲得率'+P.g+'%×1日単価×（1−手数料'+P.fee+'%）− 1台の月コスト）がプラスで、稼働率'+P.uHi+'%以上なら増車推奨。</div>';
     // 推奨カード
     const go=rows.filter(r=>r.lv==="go"||r.lv==="mid");
-    h+='<div class="fn-h">増車候補</div>'+(go.length?'<div class="upc-cards">'+go.map(r=>{const L=LB[r.lv];return '<div class="upc-card" style="border-top:4px solid '+L[1]+'"><div class="upc-rk">'+medal(r.rank)+'</div><div class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</div><div class="upc-cls">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></div><div class="upc-gp">増車1台の見込み <b class="'+(r.gp<0?'neg':'')+'">'+yen(r.gp)+'</b>/月</div><div class="upc-why">'+r.reason+'</div><ul>'+r.why.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul><div class="upc-sm">今 '+r.cars.length+'台・1日あたり単価 '+yen(r.rpd)+'・1台の月コスト '+yen(r.cost)+'</div></div>';}).join('')+'</div>':'<div class="fn-empty">今の実績では、増車推奨・検討のクラスはありません。</div>');
+    h+='<div class="fn-h">増車候補</div>'+(go.length?'<div class="upc-cards">'+go.map(r=>{const L=LB[r.lv];return '<div class="upc-card" style="border-top:4px solid '+L[1]+'"><div class="upc-rk">'+medal(r.rank)+'</div><div class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</div><div class="upc-cls">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></div><div class="upc-gp">増車1台の見込み <b class="'+(r.gp<0?'neg':'')+'">'+yen(r.gp)+'</b>/月</div><div class="upc-why">'+r.reason+'</div></div>';}).join('')+'</div>':'<div class="fn-empty">今の実績では、増車推奨・検討のクラスはありません。</div>');
     // 全クラス表
-    h+='<div class="fn-h">増車ランキング（全クラス） <small>増車1台の見込み月粗利の大きい順</small></div><div class="fn-tw"><table class="fn-t fn-upc"><thead><tr><th>順位</th><th class="nm">クラス</th><th>判定</th><th>台数</th><th>稼働率</th><th>満車日</th><th>満車日<small>（月あたり）</small></th><th>1日あたり単価</th><th>1台の月コスト</th><th>増車1台の<br>見込み貸出日<small>（月）</small></th><th>増車1台の<br>見込み月粗利</th><th>黒字に必要な<br>満車日<small>（月）</small></th><th>先60日<br>満車日</th><th>先60日<br>予約済み稼働率</th><th class="rs">判定の理由</th></tr></thead><tbody>'
-      +rows.map(r=>{const L=LB[r.lv];return '<tr'+(r.rank&&r.rank<=3?' class="top3"':'')+'><td class="b rkc">'+medal(r.rank)+'</td><th class="nm">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></th><td><span class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</span></td><td>'+r.cars.length+'台</td><td>'+pct(r.u)+'</td><td>'+r.full+'/'+r.days+'日</td><td>'+(Math.round(r.fullM*10)/10)+'日</td><td>'+(r.rpd==null?'—':yen(r.rpd))+'</td><td>'+(r.cost==null?'—':yen(r.cost))+'</td><td>'+(Math.round(r.addDays*10)/10)+'日</td><td class="b'+(r.gp<0?' neg':'')+'">'+(r.gp==null?'—':yen(r.gp))+'</td><td>'+(r.be==null?'—':(Math.round(r.be*10)/10)+'日')+'</td><td>'+r.ffull+'日</td><td>'+pct(r.fu)+'</td><td class="rs">'+r.reason+'</td></tr>';}).join('')
-      +'</tbody></table></div><div class="fn-note">出所：出せる台日・貸し出していた台日・満車日＝bt_class_day_view（配車表の予約・メンテ枠・稼働フラグ・稼働開始日）。1日あたり単価＝11月〜今月に返却した予約の売上÷同じ予約の貸出台日（車両別損益と同じ）。コスト＝車両リストの今の登録額。⚠️実績は'+(+VPL_FROM.slice(5))+'月からなので、季節の山（夏休み・年末年始など）はまだ入っていません。</div>';
+    h+='<div class="fn-h">増車ランキング（全クラス） <small>増車1台の見込み月粗利の大きい順</small></div><div class="fn-tw"><table class="fn-t fn-upc"><thead><tr><th>順位</th><th class="nm">クラス</th><th>判定</th><th>台数</th><th>稼働率</th><th>満車日</th><th>満車日<small>（月あたり）</small></th><th>1日あたり単価</th><th>1台の月コスト</th><th>増車1台の<br>見込み月粗利</th><th>先60日<br>満車日</th><th>先60日<br>予約済み稼働率</th><th class="rs">理由</th></tr></thead><tbody>'
+      +rows.map(r=>{const L=LB[r.lv];return '<tr'+(r.rank&&r.rank<=3?' class="top3"':'')+'><td class="b rkc">'+medal(r.rank)+'</td><th class="nm">'+esc(r.c.id)+' <small>'+esc(r.c.name)+'</small></th><td><span class="upc-tag" style="background:'+L[2]+';color:'+L[1]+'">'+L[0]+'</span></td><td>'+r.cars.length+'台</td><td>'+pct(r.u)+'</td><td>'+r.full+'/'+r.days+'日</td><td>'+(Math.round(r.fullM*10)/10)+'日</td><td>'+(r.rpd==null?'—':yen(r.rpd))+'</td><td>'+(r.cost==null?'—':yen(r.cost))+'</td><td class="b'+(r.gp<0?' neg':'')+'">'+(r.gp==null?'—':yen(r.gp))+'</td><td>'+r.ffull+'日</td><td>'+pct(r.fu)+'</td><td class="rs">'+r.reason+'</td></tr>';}).join('')
+      +'</tbody></table></div><div class="fn-note">⚠️実績は'+(+VPL_FROM.slice(5))+'月から。繁忙期（夏休み・年末年始など）はまだ入っていません。</div>';
     body.innerHTML=h;
   }
   document.addEventListener("change",ev=>{const el=ev.target;if(!el.matches||!el.matches("#finUPC .upc-in"))return;const P=upcCfg(),k=el.dataset.k,n=parseFloat(el.value);if(!isFinite(n))return;P[k]=n;try{localStorage.setItem("bt_upc_cfg",JSON.stringify(P));}catch(e){}if(UPC)renderUPC();});
