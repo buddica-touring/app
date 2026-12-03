@@ -757,6 +757,8 @@ tr.arcHide{display:none!important}
 .arcbox{margin-top:10px;border:1px solid #e7e0d8;border-radius:10px;background:#fbf8f4}.arcbox>summary{cursor:pointer;padding:8px 12px;font-size:13px;font-weight:800;color:#78716c}.arcbox[open]>summary{border-bottom:1px solid #e7e0d8}.arcbox .fltblwrap{opacity:.75}
 
 /* 車両リスト・店舗支出・PL（bt-fin.js） */
+.fn-vpl th.mh{text-align:center;border-left:2px solid #ece4da;color:#1c1917}.fn-vpl th.sh{font-size:10px}.fn-vpl th.g,.fn-vpl td[data-g]{background:#fffbeb}
+.fn-vpl td.d{border-left:2px solid #ece4da;color:#57534e}.fn-vpl .z{color:#d6d3d1}.fn-vpl tbody th.nm{position:sticky;left:0;background:#fff;z-index:1}.fn-vpl tr.tot th.nm{background:#fefce8}.fn-vpl tr.cg th{position:static}
 .fn{color:#1c1917;font-size:13px}
 .fn-empty{color:#a8a29e;padding:16px;font-size:13px;line-height:1.8}
 .fn-note{font-size:11px;color:#78716c;margin:6px 0 10px;line-height:1.7}
@@ -908,6 +910,7 @@ tr.arcHide{display:none!important}
     <button class="tabbtn" data-v="sum">🏠 サマリ</button>
     <button class="tabbtn" data-v="kpi">📊 KPI</button>
     <button class="tabbtn" data-v="fleet">🚙 車両リスト</button>
+    <button class="tabbtn" data-v="vpl">💴 車両別損益</button>
     <button class="tabbtn" data-v="pl">📒 PL</button>
     <button class="tabbtn" data-v="spend">🧾 店舗支出</button>
     <button class="tabbtn" data-v="plan">数値計画シミュレーション</button>
@@ -1019,6 +1022,7 @@ tr.arcHide{display:none!important}
   <div id="viewResale" style="display:none"><div style="text-align:right;margin:0 0 6px"><a href="resale-sim.html?v=1106zg" target="_blank" rel="noopener" style="font-size:12px;color:#64748b">別タブで開く ↗</a></div><iframe id="resaleFrame" data-src="resale-sim.html" title="リセール出口シミュレーター" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
   <div id="viewSum" style="display:none"><div id="sumBody"></div></div>
   <div id="viewFleet" style="display:none"><p class="mobile-table-help">表は横にスワイプできます。</p><div class="fn-bar fn-top"><button class="btn" id="fleetReload">🔄 最新に更新</button></div><div id="finFleet" class="fn"></div></div>
+  <div id="viewVPL" style="display:none"><p class="mobile-table-help">表は横にスワイプできます。</p><div class="fn-bar fn-top"><button class="btn" id="vplReload">🔄 最新に更新</button></div><div id="finVPL" class="fn"></div></div>
   <div id="viewSpend" style="display:none"><p class="mobile-table-help">表を横にスワイプすると、月別金額と合計を確認できます。</p><div id="finSpend" class="fn"></div></div>
   <div id="viewPL" style="display:none"><p class="mobile-table-help">表を横にスワイプすると、月別金額と合計を確認できます。</p><div id="finPL" class="fn"></div></div>
   <div id="viewKpi" style="display:none"><div style="text-align:right;margin:0 0 6px"><a href="https://nosh2318.github.io/spk-task/bt-mtg-2026h2.html?fresh=0924l" target="_blank" rel="noopener" style="font-size:12px;color:#64748b">別タブで開く ↗</a></div><iframe id="kpiFrame" data-src="https://nosh2318.github.io/spk-task/bt-mtg-2026h2.html?fresh=0924l" title="KPI" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
@@ -1049,7 +1053,7 @@ tr.arcHide{display:none!important}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="insp-howto.js?v=1"></script>
-<script src="bt-fin.js?v=24"></script>
+<script src="bt-fin.js?v=25"></script>
 <script src="bt-summary.js?v=9"></script>
 <script src="vehicle-life.js?v=104"></script>
 <script>
@@ -2741,6 +2745,7 @@ document.querySelectorAll(".tabbtn").forEach(b=>b.addEventListener("click",()=>{
   $("viewSum").style.display=v==="sum"?"":"none";
   $("viewResale").style.display=v==="resale"?"":"none";
   $("viewFleet").style.display=v==="fleet"?"":"none";
+  $("viewVPL").style.display=v==="vpl"?"":"none";
   $("viewSpend").style.display=v==="spend"?"":"none";
   $("viewPL").style.display=v==="pl"?"":"none";
   $("viewPlan").style.display=v==="plan"?"":"none";
@@ -2748,6 +2753,7 @@ document.querySelectorAll(".tabbtn").forEach(b=>b.addEventListener("click",()=>{
   {const f=$("accFrame");if(v==="acc")f.src=f.dataset.src+"?t="+Date.now();else if((f.getAttribute("src")||"about:blank")!=="about:blank")f.src="about:blank";}   // 事故対応：開くたびに最新を読む
   document.documentElement.classList.toggle("plan-tab-open",v==="plan");
   if(v==="plan")showPlan();
+  if(v==="vpl")FIN.showVPL();   // 車両別損益（オーナー指示 2026-12-03）：開くたびに配車表の数え方で読む
   if(v==="fleet")FIN.showFleet();   // 車両リスト・店舗支出・PL（オーナー指示 2026-11-20）：開くたびに正本から読む
   if(v==="spend")FIN.showSpend();
   if(v==="pl")FIN.showPL();

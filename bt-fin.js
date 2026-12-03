@@ -518,5 +518,55 @@ window.FIN=(function(){
     }
     return {month,fixed,variable};
   }
-  return {showFleet,showSpend,showPL,summary,planFleetCosts,planPLExpenses};
+  // ===== 車両別損益（オーナー指示 2026-12-03）=====
+  // 売上・稼働日数＝配車表と同じ数え方（閲覧関数 bt_vehicle_pl_view。売上＝返却した月・基本＋オプション−割引、稼働日数＝その月に貸し出していた日）
+  // 原価＝リース（月額）＋保険（月額）＝車両リストの登録額。その月の配車表に出ている車にだけ毎月かける。粗利＝売上−原価
+  const VPL_FROM="2026-11";
+  async function showVPL(){
+    const body=$("finVPL"); if(!body)return;
+    body.innerHTML='<div class="fn-empty">読み込み中…</div>';
+    try{
+      const [V,r]=await Promise.all([loadVehicles(),sb.rpc("bt_vehicle_pl_view",{p_key:VIEW_KEY,p_from:VPL_FROM+"-01"})]);
+      if(r.error)throw r.error;
+      renderVPL(V,r.data||[]);
+    }catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+  }
+  function renderVPL(V,rows){
+    const body=$("finVPL"), now=ymNow(), months=[];
+    for(let m=VPL_FROM;m<=now;m=addYm(m,1))months.push(m);
+    const S={}; rows.forEach(x=>{(S[x.code]=S[x.code]||{})[x.ym]={sales:+x.sales||0,days:+x.days||0,n:+x.n||0};});
+    const inFleet={}; months.forEach(m=>fleetOf(V,m).forEach(v=>{(inFleet[v.code]=inFleet[v.code]||{})[m]=true;}));
+    const cls=new Set(V.classes.map(c=>c.id));
+    // 対象＝期間中に配車表に出た車＋売上のある車（クラス表にあるクラスの車）
+    const list=V.vs.filter(v=>cls.has(v.type)&&(inFleet[v.code]||months.some(m=>S[v.code]&&S[v.code][m])));
+    const cell=(v,m)=>{const s=(S[v.code]||{})[m]||{sales:0,days:0,n:0},on=!!(inFleet[v.code]||{})[m],cost=on?(+v.lease_monthly||0)+(+v.insurance_annual||0):0;return {days:s.days,sales:s.sales,cost,gp:s.sales-cost,on};};
+    const zero=()=>({days:0,sales:0,cost:0,gp:0});
+    const add=(a,b)=>{a.days+=b.days;a.sales+=b.sales;a.cost+=b.cost;a.gp+=b.gp;return a;};
+    const sumOf=(vs,m)=>vs.reduce((a,v)=>add(a,cell(v,m)),zero());
+    const gross=(vs)=>months.reduce((a,m)=>add(a,sumOf(vs,m)),zero());
+    const tds=c=>'<td class="d">'+(c.days||'<span class="z">0</span>')+'</td><td>'+(c.sales?yen(c.sales):'<span class="z">¥0</span>')+'</td><td>'+(c.cost?yen(c.cost):'<span class="z">¥0</span>')+'</td><td class="b'+(c.gp<0?' neg':'')+'">'+yen(c.gp)+'</td>';
+    const ML=m=>(+m.slice(5))+'月';
+    const head=first=>'<thead><tr><th rowspan="2">'+first+'</th>'+months.map(m=>'<th colspan="4" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'<th colspan="4" class="mh g">グロス（'+ML(months[0])+'〜）</th></tr><tr>'
+      +months.concat(["g"]).map(m=>'<th class="sh'+(m==="g"?' g':'')+'">稼働日</th><th class="sh'+(m==="g"?' g':'')+'">売上</th><th class="sh'+(m==="g"?' g':'')+'">リース＋保険</th><th class="sh'+(m==="g"?' g':'')+'">粗利</th>').join('')+'</tr></thead>';
+    const line=(label,vs,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'><th class="nm">'+label+'</th>'+months.map(m=>tds(sumOf(vs,m))).join('')+tds(gross(vs)).replace(/<td/g,'<td data-g="1"')+'</tr>';
+    let h='<div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています。粗利＝売上−（リース＋保険）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>';
+    // 全体
+    h+='<div class="fn-h">全車の合計</div><div class="fn-tw"><table class="fn-t fn-vpl">'+head("")+'<tbody>'
+      +["BUDDICA","HDM"].map(b=>{const l=list.filter(v=>normBrand(v.brand)===b);return l.length?line(BRL[b]+' <small>'+l.length+'台</small>',l,"sub"):'';}).join('')
+      +line('全車 <small>'+list.length+'台</small>',list,"tot")+'</tbody></table></div>';
+    // 1台ずつ（ブランド別 → クラス別）＝車両リストと同じ並び
+    ["BUDDICA","HDM"].forEach(b=>{const l=list.filter(v=>normBrand(v.brand)===b); if(!l.length)return; const g=gross(l);
+      h+='<div class="fn-bh" style="background:'+BRC[b]+'">'+BRL[b]+' <small>計 '+l.length+'台・グロス粗利 '+yen(g.gp)+'</small></div>';
+      h+='<div class="fn-tw"><table class="fn-t fn-vpl">'+head("車種名")+'<tbody>';
+      V.classes.forEach(c=>{const gv=l.filter(v=>v.type===c.id); if(!gv.length)return;
+        h+='<tr class="cg"><th colspan="'+(1+(months.length+1)*4)+'">'+esc(c.id)+' '+esc(c.name)+' <small>'+gv.length+'台</small></th></tr>';
+        gv.forEach(v=>{h+=line(esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':''),[v],"");});
+        h+=line(esc(c.id)+' 小計',gv,"sub");
+      });
+      h+=line(BRL[b]+' 計',l,"tot")+'</tbody></table></div>';});
+    body.innerHTML=h;
+  }
+  document.addEventListener("click",ev=>{if(ev.target&&ev.target.id==="vplReload")showVPL();});
+
+  return {showFleet,showSpend,showPL,showVPL,summary,planFleetCosts,planPLExpenses};
 })();
