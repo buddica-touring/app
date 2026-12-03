@@ -568,5 +568,57 @@ window.FIN=(function(){
   }
   document.addEventListener("click",ev=>{if(ev.target&&ev.target.id==="vplReload")showVPL();});
 
-  return {showFleet,showSpend,showPL,showVPL,summary,planFleetCosts,planPLExpenses};
+  // ===== クラス別損益（オーナー指示 2026-12-03「クラスとしての成績・ランキング・増車判断につなげたい」）=====
+  // 台数＝その月の配車表に出ている車（ブランド合算）。売上・件数＝車両別損益と同じ（返却月・bt_vehicle_pl_view を車の今のクラスで合計）。
+  // 稼働率＝サマリ・KPIと同じ bt_mtg_h2 のクラス別（貸出日数÷稼働可能日数。稼働可能日数は稼働フラグONの車×日数−メンテ日）。原価＝リース＋保険（車両別損益と同じ）。
+  // ランキング＝1台あたり月平均粗利（既定）。見出しを押すとその項目で並べ替え。
+  let CPL=null, CPL_SORT="gpc";
+  async function showCPL(){
+    const body=$("finCPL"); if(!body)return;
+    body.innerHTML='<div class="fn-empty">読み込み中…</div>';
+    try{
+      const [V,r,mtg]=await Promise.all([loadVehicles(),sb.rpc("bt_vehicle_pl_view",{p_key:VIEW_KEY,p_from:VPL_FROM+"-01"}),rpc("bt_mtg_h2")]);
+      if(r.error)throw r.error;
+      CPL={V,rows:r.data||[],mtg:(mtg&&mtg.data)||{}}; renderCPL();
+    }catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+  }
+  function renderCPL(){
+    const {V,rows,mtg}=CPL, body=$("finCPL"), now=ymNow(), months=[];
+    for(let m=VPL_FROM;m<=now;m=addYm(m,1))months.push(m);
+    const vt={}; V.vs.forEach(v=>vt[v.code]=v);
+    const z=()=>({cars:0,n:0,sales:0,cost:0,rd:0,ad:0});
+    const C={}; V.classes.forEach(c=>{C[c.id]={c,m:{}};months.forEach(m=>C[c.id].m[m]=z());});
+    months.forEach(m=>{fleetOf(V,m).forEach(v=>{const x=C[v.type]&&C[v.type].m[m];if(!x)return;x.cars++;x.cost+=(+v.lease_monthly||0)+(+v.insurance_annual||0);});
+      const u=(mtg[m]&&mtg[m].util)||{}; Object.keys(u).forEach(k=>{const x=C[k]&&C[k].m[m];if(x){x.rd+=+u[k].rd||0;x.ad+=+u[k].ad||0;}});});
+    rows.forEach(x=>{const v=vt[x.code],c=v&&C[v.type],mm=c&&c.m[x.ym];if(mm){mm.n+=+x.n||0;mm.sales+=+x.sales||0;}});
+    // 期間の合計と平均
+    const L=Object.values(C).map(o=>{const t=months.reduce((a,m)=>{const x=o.m[m];a.carM+=x.cars;a.n+=x.n;a.sales+=x.sales;a.cost+=x.cost;a.rd+=x.rd;a.ad+=x.ad;return a;},{carM:0,n:0,sales:0,cost:0,rd:0,ad:0});
+      t.gp=t.sales-t.cost; t.cars=o.m[now].cars||o.m[months[months.length-1]].cars; t.util=t.ad?t.rd/t.ad:null; t.unit=t.n?t.sales/t.n:null;
+      t.sc=t.carM?t.sales/t.carM:null; t.gpc=t.carM?t.gp/t.carM:null; t.nc=t.carM?t.n/t.carM:null; t.avgCars=t.carM/months.length;
+      return {c:o.c,m:o.m,t};}).filter(o=>o.t.carM>0||o.t.n>0);
+    const K=[["gpc","1台あたり月平均粗利",x=>yen(x)],["sc","1台あたり月平均売上",x=>yen(x)],["util","稼働率",x=>Math.round(x*100)+'%'],["nc","1台あたり月平均件数",x=>(Math.round(x*10)/10)+'件'],["unit","予約単価",x=>yen(x)],["gp","粗利（グロス）",x=>yen(x)]];
+    const rank={}; K.forEach(([k])=>{const s=L.filter(o=>o.t[k]!=null).sort((a,b)=>b.t[k]-a.t[k]);rank[k]={};s.forEach((o,i)=>rank[k][o.c.id]=i+1);});
+    const sorted=L.slice().sort((a,b)=>(b.t[CPL_SORT]??-1e15)-(a.t[CPL_SORT]??-1e15));
+    const nK=L.length, medal=i=>i===1?'🥇':i===2?'🥈':i===3?'🥉':i;
+    const cell=(o,k,f)=>{const v=o.t[k];if(v==null)return '<td class="z">—</td>';const r=rank[k][o.c.id];return '<td class="'+(k==="gpc"||k==="gp"?'b':'')+(v<0?' neg':'')+(r<=3?' top':r>nK-3&&nK>5?' low':'')+'">'+f(v)+'<small class="rk">'+r+'位</small></td>';};
+    const ML=m=>(+m.slice(5))+'月';
+    let h='<div class="fn-note">期間＝'+ML(months[0])+'〜'+ML(now)+'（'+months.length+'か月・'+ML(now)+'は予約込み）。クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>';
+    h+='<div class="fn-h">クラス別ランキング <small>並び順：'+K.find(k=>k[0]===CPL_SORT)[1]+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl"><thead><tr><th>順位</th><th class="nm">クラス</th><th>台数<small>（今月）</small></th>'
+      +K.map(([k,l])=>'<th class="srt'+(k===CPL_SORT?' on':'')+'" data-k="'+k+'">'+l+(k===CPL_SORT?' ▼':'')+'</th>').join('')
+      +'<th>予約件数<small>（計）</small></th><th>売上<small>（計）</small></th><th>リース＋保険<small>（計）</small></th></tr></thead><tbody>'
+      +sorted.map((o,i)=>'<tr><td class="b">'+medal(i+1)+'</td><th class="nm">'+esc(o.c.id)+' <small>'+esc(o.c.name)+'</small></th><td>'+o.t.cars+'台</td>'
+        +K.map(([k,,f])=>cell(o,k,f)).join('')+'<td>'+o.t.n+'件</td><td>'+yen(o.t.sales)+'</td><td>'+yen(o.t.cost)+'</td></tr>').join('');
+    const A=L.reduce((a,o)=>{const t=o.t;a.carM+=t.carM;a.n+=t.n;a.sales+=t.sales;a.cost+=t.cost;a.rd+=t.rd;a.ad+=t.ad;a.cars+=t.cars;return a;},{carM:0,n:0,sales:0,cost:0,rd:0,ad:0,cars:0});
+    const gpA=A.sales-A.cost;
+    h+='<tr class="tot"><td></td><th class="nm">全クラス</th><td>'+A.cars+'台</td><td class="b">'+yen(A.carM?gpA/A.carM:0)+'</td><td>'+yen(A.carM?A.sales/A.carM:0)+'</td><td>'+(A.ad?Math.round(A.rd/A.ad*100)+'%':'—')+'</td><td>'+(A.carM?Math.round(A.n/A.carM*10)/10:0)+'件</td><td>'+(A.n?yen(A.sales/A.n):'—')+'</td><td class="b">'+yen(gpA)+'</td><td>'+A.n+'件</td><td>'+yen(A.sales)+'</td><td>'+yen(A.cost)+'</td></tr></tbody></table></div>';
+    // 月別の推移（クラス×月）
+    h+='<div class="fn-h">月別（クラスごと）</div><div class="fn-tw"><table class="fn-t fn-cpl fn-cplm"><thead><tr><th rowspan="2" class="nm">クラス</th>'+months.map(m=>'<th colspan="6" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'</tr><tr>'
+      +months.map(()=>'<th class="sh d">台数</th><th class="sh">件数</th><th class="sh">売上</th><th class="sh">稼働率</th><th class="sh">粗利</th><th class="sh">1台あたり粗利</th>').join('')+'</tr></thead><tbody>'
+      +sorted.map(o=>'<tr><th class="nm">'+esc(o.c.id)+' <small>'+esc(o.c.name)+'</small></th>'+months.map(m=>{const x=o.m[m],gp=x.sales-x.cost;return '<td class="d">'+x.cars+'</td><td>'+x.n+'</td><td>'+yen(x.sales)+'</td><td>'+(x.ad?Math.round(x.rd/x.ad*100)+'%':'—')+'</td><td class="b'+(gp<0?' neg':'')+'">'+yen(gp)+'</td><td class="'+(gp<0?'neg':'')+'">'+(x.cars?yen(gp/x.cars):'—')+'</td>';}).join('')+'</tr>').join('')
+      +'</tbody></table></div>';
+    body.innerHTML=h;
+  }
+  document.addEventListener("click",ev=>{const t=ev.target;if(!t)return;if(t.id==="cplReload")showCPL();const th=t.closest&&t.closest("#finCPL th.srt");if(th&&CPL){CPL_SORT=th.dataset.k;renderCPL();}});
+
+  return {showFleet,showSpend,showPL,showVPL,showCPL,summary,planFleetCosts,planPLExpenses};
 })();
