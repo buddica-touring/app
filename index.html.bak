@@ -17445,6 +17445,16 @@ function FleetTimeline({data,fleet,onFleetChange,onChangeSchedule,today,maintena
     else onFleetChange({...fleet,[resId]:vehicleCode});
   };
 
+  // ★ 稼働開始日（オーナー指示 2026-12-03「配車表から」）：車の行の📅から入れる。その1台・その欄だけ書く。進行管理の車両別損益・クラス別損益がこの日から日割り。予約・配車の可否には使わない
+  const setOpStart=React.useCallback((v,val)=>{
+    if(!sb)return; const cur=v.opStartDate||""; if(val===cur)return;
+    if(!window.confirm((v.name||"")+" "+(v.no||"")+" の稼働開始日を"+(val?"「"+val+"」にしますか？":"消しますか？")+"\n\n※新しく入った車だけ入れます。進行管理の損益（車両別・クラス別）がこの日から日割りになります。予約・配車には影響しません"))return;
+    sb.from("bt_vehicles").update({op_start_date:val||null,updated_at:new Date().toISOString()}).eq("code",v.code).then(({error})=>{
+      if(error){alert("保存できませんでした："+error.message);return;}
+      if(typeof onVehiclesChange==="function")try{onVehiclesChange(vehicles.map(x=>x.code===v.code?{...x,opStartDate:val||""}:x));}catch(e){}
+    });
+  },[vehicles,onVehiclesChange]);
+
   // ★ 車両折りたたみ機能 (2026-05-26 オーナー要望): 個別車両を一時的に配車表から非表示
   //    保存先: localStorage (端末別) / value: vehicle_code 配列
   const[hiddenVeh,setHiddenVeh]=useState(()=>{try{return JSON.parse(localStorage.getItem("bt_fleet_hidden_v")||"[]");}catch(e){return [];}});
@@ -17654,6 +17664,7 @@ function FleetTimeline({data,fleet,onFleetChange,onChangeSchedule,today,maintena
                 {_ch&&(()=>{const i=_ch.findIndex(c=>c.code===v.code);const nx=_ch[i+1],pv=_ch[i-1];const t=nx?("→"+(nx.no||nx.code)+" "+fmtD(nx.serviceFrom)+"〜"):pv?("←"+(pv.no||pv.code)+" から入替"):"";return t?<span title={"入替リレー: "+_ch.map(c=>(c.name||"")+" "+(c.no||"")+(c.serviceFrom?" "+c.serviceFrom+"〜":"")+(c.serviceTo?"〜"+c.serviceTo:"")).join(" → ")} style={{fontSize:8,fontWeight:800,marginLeft:3,padding:"0 4px",borderRadius:3,background:"#f5f3ff",color:"#6d28d9",border:"1px solid #c4b5fd"}}>🔁 {t}</span>:null;})()}
                 {!isMobile&&<span onClick={e=>{e.stopPropagation();toggleKpi(v.code);}} style={{fontSize:8,fontWeight:700,marginLeft:3,padding:"0 3px",borderRadius:3,cursor:"pointer",background:isKpiActive(v.code)?"#dcfce7":"#fee2e2",color:isKpiActive(v.code)?"#059669":"#dc2626",border:"1px solid "+(isKpiActive(v.code)?"#86efac":"#fca5a5")}} title={isKpiActive(v.code)?"稼働中（クリックで除外）":"除外中（クリックで稼働に変更）"}>{isKpiActive(v.code)?"稼働":"除外"}</span>}
                 {!isMobile&&<span onClick={e=>{e.stopPropagation();toggleHideVeh(v.code);}} style={{fontSize:8,fontWeight:700,marginLeft:3,padding:"0 3px",borderRadius:3,cursor:"pointer",background:"#f1f5f9",color:"#64748b",border:"1px solid #cbd5e1"}} title="折りたたみ（一時的に非表示・クラス見出しから戻せます）">👁 隠す</span>}
+                {!isMobile&&<label onClick={e=>{e.stopPropagation();const i=e.currentTarget.querySelector("input");if(i&&i.showPicker){e.preventDefault();try{i.showPicker();}catch(x){}}}} title={v.opStartDate?"稼働開始日 "+v.opStartDate+"（クリックで変更・消すときは日付を空に）":"稼働開始日を入れる（新しく入った車だけ）"} style={{position:"relative",fontSize:8,fontWeight:700,marginLeft:3,padding:"0 3px",borderRadius:3,cursor:"pointer",background:v.opStartDate?"#eff6ff":"#fff",color:v.opStartDate?"#1d4ed8":"#94a3b8",border:"1px solid "+(v.opStartDate?"#93c5fd":"#e2e8f0")}}>📅{v.opStartDate?" "+fmtD(v.opStartDate)+"〜":" 開始日"}<input type="date" value={v.opStartDate||""} onClick={e=>e.stopPropagation()} onChange={e=>setOpStart(v,e.target.value)} style={{position:"absolute",left:0,top:0,width:1,height:1,opacity:0,border:0,padding:0}}/></label>}
                 {!isMobile&&vehicleRevenue[v.code]>0&&<span title={"車両売上 ¥"+Math.round(vehicleRevenue[v.code]).toLocaleString()+" (配車表 表示期間内)"} style={{fontSize:8,fontWeight:700,marginLeft:3,padding:"0 3px",borderRadius:3,background:"#f0fdf4",color:"#15803d",border:"1px solid #86efac"}}>💰 {fmtRev(vehicleRevenue[v.code])}</span>}
                 {!isMobile&&(()=>{const u=utilRates[v.code];if(!u)return null;const pc=u.pct;const cl=pc>=80?"#dc2626":pc>=50?"#f59e0b":"#22c55e";return <span style={{fontSize:8,fontWeight:700,color:cl,marginLeft:4,background:pc>=80?"#fef2f2":pc>=50?"#fffbeb":"#f0fdf4",padding:"0 3px",borderRadius:3}}>{u.days}日{!isMobile&&" "+pc+"%"}</span>;})()}
               </td>
@@ -25108,7 +25119,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.618-BT";
+const APP_VERSION="v1.0.619-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
