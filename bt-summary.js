@@ -35,17 +35,30 @@ window.BTSUM=(function(){
 
   // 推移グラフ（オーナー指示 2026-11-01）：2026年8月〜予約が入っている先の月まで。売上・予約件数・稼働台数・予約単価を同じ月の軸で縦に並べる（軸は1つずつ）
   //   色：済んだ月＝濃いグレー、今月＝赤、先の月（今日時点の予約分）＝薄いグレー。月にマウス/タップで4つの値をまとめて表示
-  function trendHtml(o,ym,cw0,T){
+  function trendHtml(o,ym,cw0,T,IB){
     const ks=Object.keys(o).filter(k=>k>="2026-08").sort(); let last=ks.filter(k=>(o[k].tot_c||0)>0).pop()||ym; if(last<ym)last=ym;
     const M=[]; for(let k="2026-08";k<=last;k=addYm(k,1))M.push(k);
-    const D=M.map(k=>{const m=o[k]||{},c=m.tot_c||0;return {k,r:m.tot_r||0,c,v:m.nveh||0,u:c?(m.tot_r||0)/c:null,ut:(T&&T.unitT&&T.unitT(k))||null};});
+    const D=M.map(k=>{const m=o[k]||{},c=m.tot_c||0;return {k,r:m.tot_r||0,c,v:m.nveh||0,u:c?(m.tot_r||0)/c:null,ut:(T&&T.unitT&&T.unitT(k))||null,
+      // インバウンド／国内（オーナー指示 2026-12-03）＝bt_inbound_monthly（サマリのインバウンド比率と同じ判定）。単価＝予約の売上÷件数（予約外売上は含まない）
+      ...(()=>{const b=IB&&IB[k];if(!b||!b.c)return {ib:null,ic:null,dc:null,iu:null,du:null};const dc=b.c-b.ic;return {ib:b.ic/b.c,ic:b.ic,dc,iu:b.ic?b.ir/b.ic:null,du:dc?(b.r-b.ir)/dc:null};})()};});
     const P=[["r","売上",x=>yen(x),"bar"],["c","予約件数",x=>Math.round(x)+'件',"bar"],["v","稼働台数",x=>Math.round(x)+'台',"line"],["u","予約単価",x=>yen(x),"line"]];
-    const PX=P.concat([["ut","目標予約単価",x=>yen(x),"x"]]);   // ツールチップと表だけに出す列
+    if(IB)P.push(["ib","インバウンド／国内（予約件数の構成比）",x=>Math.round(x*100)+'%',"mix"],["iu","予約単価（インバウンド／国内の平均）",x=>yen(x),"dual"]);
+    const PX=[P[0],P[1],P[2],P[3],["ut","目標予約単価",x=>yen(x),"x"]].concat(IB?[["ib","インバウンド比率",x=>Math.round(x*100)+'%'],["ic","インバウンド件数",x=>x+'件'],["dc","国内件数",x=>x+'件'],["iu","インバウンド単価",x=>yen(x)],["du","国内単価",x=>yen(x)]]:[]);   // ツールチップと表に出す列
+    const IBC=k=>k>ym?'#9fd4df':'#0e7490', DMC=k=>k>ym?'#f1efec':'#e7e5e4', short=x=>(Math.round(x/1000)/10).toLocaleString()+'万';
     const W=Math.max(320,M.length*46,Math.round((cw0||0)-34)), L=8, R=8, ph=78, gap=30, top=6, cw=(W-L-R)/M.length, H=top+P.length*(ph+gap)+18;
     const col=k=>k<ym?'#57534e':k===ym?'#c0392b':'#d6d3d1';
     let g='';
-    P.forEach(([f,lb,fmt,tp],i)=>{const y0=top+i*(ph+gap)+16, mx=Math.max(1,...D.map(d=>Math.max(d[f]||0,f==="u"?(d.ut||0):0)))*1.2, Y=x=>y0+ph-(x/mx)*ph;
+    P.forEach(([f,lb,fmt,tp],i)=>{const y0=top+i*(ph+gap)+16, mx=tp==="mix"?1:Math.max(1,...D.map(d=>Math.max(d[f]||0,f==="u"?(d.ut||0):0,tp==="dual"?(d.du||0):0)))*1.2, Y=x=>y0+ph-(x/mx)*ph;
       g+='<text x="'+L+'" y="'+(y0-5)+'" class="t">'+lb+'</text><line x1="'+L+'" x2="'+(W-R)+'" y1="'+(y0+ph)+'" y2="'+(y0+ph)+'" class="ax"/>';
+      if(tp==="mix"){D.forEach((d,j)=>{if(d.ib==null)return;const x=L+j*cw+cw*0.22, w=cw*0.56, hi=d.ib*ph;
+          g+='<rect x="'+x+'" y="'+y0+'" width="'+w+'" height="'+ph+'" rx="3" fill="'+DMC(d.k)+'"/>'+(hi>0?'<rect x="'+x+'" y="'+(y0+ph-hi)+'" width="'+w+'" height="'+hi+'" rx="3" fill="'+IBC(d.k)+'"/>':'')
+            +'<text x="'+(x+w/2)+'" y="'+(y0+ph-hi-4)+'" class="v ibv'+(d.k>ym?' fu':'')+'">'+Math.round(d.ib*100)+'%</text>';});
+        return;}
+      if(tp==="dual"){[["iu",IBC,'#0e7490'],["du",k=>k>ym?'#d6d3d1':'#57534e','#57534e']].forEach(([ff,cc,lc],z)=>{const pts=D.map((d,j)=>d[ff]==null?null:[L+j*cw+cw/2,Y(d[ff])]);
+          for(let j=1;j<pts.length;j++)if(pts[j-1]&&pts[j])g+='<line x1="'+pts[j-1][0]+'" y1="'+pts[j-1][1]+'" x2="'+pts[j][0]+'" y2="'+pts[j][1]+'" stroke="'+(D[j].k>ym?cc(D[j].k):lc)+'" stroke-width="2"'+(D[j].k>ym?' stroke-dasharray="4 3"':'')+'/>';
+          pts.forEach((pt,j)=>{if(!pt)return;g+='<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="3.5" fill="'+cc(D[j].k)+'" stroke="#fff" stroke-width="1.5"/>'
+            +'<text x="'+pt[0]+'" y="'+(pt[1]+(z===0?-7:14))+'" class="v '+(z===0?'ibv':'dmv')+(D[j].k>ym?' fu':'')+'">'+(cw<80?short(D[j][ff]):yen(D[j][ff]))+'</text>';});});
+        return;}
       if(tp==="bar")D.forEach((d,j)=>{const h=Math.max(0,(d[f]||0)/mx*ph), x=L+j*cw+cw*0.22, w=cw*0.56; if(h>0)g+='<path d="M'+x+','+(y0+ph)+'V'+(y0+ph-h+3)+'q0,-3 3,-3h'+(w-6)+'q3,0 3,3V'+(y0+ph)+'Z" fill="'+col(d.k)+'"/>';});
       else{
         // 目標予約単価（オーナー指示 2026-12-03「目標予約単価をグラフに混ぜて」）＝店舗KPI画面の T_UNIT。目標のある月だけ緑の破線
@@ -62,7 +75,7 @@ window.BTSUM=(function(){
     M.forEach((k,j)=>{g+='<text x="'+(L+j*cw+cw/2)+'" y="'+(H-4)+'" class="m'+(k===ym?' now':'')+'">'+(k.slice(5)==="01"||j===0?k.slice(2,4)+'/':'')+(+k.slice(5))+'月</text>'
       +'<rect x="'+(L+j*cw)+'" y="0" width="'+cw+'" height="'+(H-16)+'" class="hit" data-j="'+j+'"/>';});
     TR={D,P:PX,ym};
-    return '<div class="bs-c bs-tr"><div class="bs-trl"><span><i style="background:#57534e"></i>実績</span><span><i style="background:#c0392b"></i>今月</span><span><i style="background:#d6d3d1"></i>先の月（今日時点の予約分）</span>'+(D.some(d=>d.ut)?'<span><i style="background:none;border-top:2px dashed #15803d;height:0;width:14px;border-radius:0"></i>目標予約単価</span>':'')+'</div>'
+    return '<div class="bs-c bs-tr"><div class="bs-trl"><span><i style="background:#57534e"></i>実績</span><span><i style="background:#c0392b"></i>今月</span><span><i style="background:#d6d3d1"></i>先の月（今日時点の予約分）</span>'+(D.some(d=>d.ut)?'<span><i style="background:none;border-top:2px dashed #15803d;height:0;width:14px;border-radius:0"></i>目標予約単価</span>':'')+(IB?'<span><i style="background:#0e7490"></i>インバウンド</span><span><i style="background:#e7e5e4;border:1px solid #a8a29e;box-sizing:border-box"></i>国内（単価の線は濃いグレー）</span>':'')+'</div>'
       +'<div class="bs-trs"><svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="月別の売上・予約件数・稼働台数・予約単価">'+g+'<line class="xh" x1="0" x2="0" y1="0" y2="'+(H-16)+'" style="display:none"/></svg></div><div class="bs-tip" style="display:none"></div>'
       +'<details class="bs-tbl"><summary>表で見る</summary><table><tr><th>月</th>'+PX.map(p=>'<th>'+p[1]+'</th>').join('')+'</tr>'+D.map(d=>'<tr><td>'+d.k.replace('-','/')+(d.k>ym?' 予':'')+'</td>'+PX.map(p=>'<td>'+(d[p[0]]==null?'—':p[2](d[p[0]]))+'</td>').join('')+'</tr>').join('')+'</table></details></div>';
   }
@@ -140,6 +153,7 @@ window.BTSUM=(function(){
           +'<div class="bs-r bs-pf" data-pl="'+k+'" data-f="profit"><span>損益</span><b><span class="bs-m">計算中…</span></b></div></div>';}).join('');
       landing(T); inbound(); profit(M3.map(x=>x[0]));
       const tr=document.getElementById("bsTr"); tr.innerHTML=trendHtml(o,ym,tr.clientWidth,T); trendHover(tr.querySelector(".bs-tr"));
+      rpc("bt_inbound_monthly").then(ib=>{if(ib&&ib.data){tr.innerHTML=trendHtml(o,ym,tr.clientWidth,T,ib.data);trendHover(tr.querySelector(".bs-tr"));}});   // インバウンド／国内の段を足して描き直す
       const a={tR:0,aR:0,aRall:0,fR:0,tC:0,aC:0,aCall:0,rd:0,ad:0};
       for(let i=1;i<=12;i++){const k=yr+'-'+String(i).padStart(2,'0');a.tR+=T.revT(k);a.tC+=T.cntT(k);}
       Object.keys(o).filter(k=>k.slice(0,4)===yr).forEach(k=>{const mm=o[k];
