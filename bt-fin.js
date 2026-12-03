@@ -522,6 +522,9 @@ window.FIN=(function(){
   // 売上・稼働日数＝配車表と同じ数え方（閲覧関数 bt_vehicle_pl_view。売上＝返却した月・基本＋オプション−割引、稼働日数＝その月に貸し出していた日）
   // 原価＝リース（月額）＋保険（月額）＝車両リストの登録額。その月の配車表に出ている車にだけ毎月かける。粗利＝売上−原価
   const VPL_FROM="2026-11";
+  // 稼働開始日（bt_vehicles.op_start_date・オーナー指示 2026-12-03「これから入る車だけ」）：入っている車は、その月の稼働開始日〜月末だけを数える（日割り）。空欄は今までどおり1か月まるごと
+  const dimOf=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
+  const opFrac=(v,ym)=>{const d=v.op_start_date; if(!d)return 1; const ms=ym+'-01', me=ym+'-'+String(dimOf(ym)).padStart(2,'0'); if(d>me)return 0; if(d<=ms)return 1; return (dimOf(ym)-(+d.slice(8,10))+1)/dimOf(ym);};
   async function showVPL(){
     const body=$("finVPL"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
@@ -535,11 +538,11 @@ window.FIN=(function(){
     const body=$("finVPL"), now=ymNow(), months=[];
     for(let m=VPL_FROM;m<=now;m=addYm(m,1))months.push(m);
     const S={}; rows.forEach(x=>{(S[x.code]=S[x.code]||{})[x.ym]={sales:+x.sales||0,days:+x.days||0,n:+x.n||0};});
-    const inFleet={}; months.forEach(m=>fleetOf(V,m).forEach(v=>{(inFleet[v.code]=inFleet[v.code]||{})[m]=true;}));
+    const inFleet={}; months.forEach(m=>fleetOf(V,m).forEach(v=>{const f=opFrac(v,m); if(f>0)(inFleet[v.code]=inFleet[v.code]||{})[m]=f;}));
     const cls=new Set(V.classes.map(c=>c.id));
     // 対象＝期間中に配車表に出た車＋売上のある車（クラス表にあるクラスの車）
     const list=V.vs.filter(v=>cls.has(v.type)&&(inFleet[v.code]||months.some(m=>S[v.code]&&S[v.code][m])));
-    const cell=(v,m)=>{const s=(S[v.code]||{})[m]||{sales:0,days:0,n:0},on=!!(inFleet[v.code]||{})[m],cost=on?(+v.lease_monthly||0)+(+v.insurance_annual||0):0;return {days:s.days,sales:s.sales,cost,gp:s.sales-cost,on};};
+    const cell=(v,m)=>{const s=(S[v.code]||{})[m]||{sales:0,days:0,n:0},fr=(inFleet[v.code]||{})[m]||0,on=fr>0,cost=on?Math.round(((+v.lease_monthly||0)+(+v.insurance_annual||0))*fr):0;return {days:s.days,sales:s.sales,cost,gp:s.sales-cost,on};};
     const zero=()=>({days:0,sales:0,cost:0,gp:0});
     const add=(a,b)=>{a.days+=b.days;a.sales+=b.sales;a.cost+=b.cost;a.gp+=b.gp;return a;};
     const sumOf=(vs,m)=>vs.reduce((a,v)=>add(a,cell(v,m)),zero());
@@ -549,7 +552,7 @@ window.FIN=(function(){
     const head=first=>'<thead><tr><th rowspan="2">'+first+'</th>'+months.map(m=>'<th colspan="4" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'<th colspan="4" class="mh g">グロス（'+ML(months[0])+'〜）</th><th rowspan="2" class="mh av">月平均<br>粗利<small>（'+months.length+'か月）</small></th></tr><tr>'
       +months.concat(["g"]).map(m=>'<th class="sh'+(m==="g"?' g':'')+'">稼働日</th><th class="sh'+(m==="g"?' g':'')+'">売上</th><th class="sh'+(m==="g"?' g':'')+'">リース＋保険</th><th class="sh'+(m==="g"?' g':'')+'">粗利</th>').join('')+'</tr></thead>';
     const line=(label,vs,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'><th class="nm">'+label+'</th>'+months.map(m=>tds(sumOf(vs,m))).join('')+tds(gross(vs)).replace(/<td/g,'<td data-g="1"')+(g=>'<td class="b av'+(g<0?' neg':'')+'">'+yen(g/months.length)+'</td>')(gross(vs).gp)+'</tr>';   // 月平均粗利＝グロス粗利÷表示している月数（オーナー指示 2026-12-03）
-    let h='<div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています。粗利＝売上−（リース＋保険）。月平均粗利＝グロスの粗利÷表示している月数（今月を含む）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>';
+    let h='<div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています（配車表の車両マスターに稼働開始日が入っている車は、その月は稼働開始日からの日割り）。粗利＝売上−（リース＋保険）。月平均粗利＝グロスの粗利÷表示している月数（今月を含む）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>';
     // 全体
     h+='<div class="fn-h">全車の合計</div><div class="fn-tw"><table class="fn-t fn-vpl">'+head("")+'<tbody>'
       +["BUDDICA","HDM"].map(b=>{const l=list.filter(v=>normBrand(v.brand)===b);return l.length?line(BRL[b]+' <small>'+l.length+'台</small>',l,"sub"):'';}).join('')
@@ -586,13 +589,15 @@ window.FIN=(function(){
     const {V,rows,mtg}=CPL, body=$("finCPL"), now=ymNow(), months=[];
     for(let m=VPL_FROM;m<=now;m=addYm(m,1))months.push(m);
     const vt={}; V.vs.forEach(v=>vt[v.code]=v);
-    const z=()=>({cars:0,n:0,sales:0,cost:0,rd:0,ad:0});
+    const z=()=>({cars:0,eq:0,adj:0,n:0,sales:0,cost:0,rd:0,ad:0});
     const C={}; V.classes.forEach(c=>{C[c.id]={c,m:{}};months.forEach(m=>C[c.id].m[m]=z());});
-    months.forEach(m=>{fleetOf(V,m).forEach(v=>{const x=C[v.type]&&C[v.type].m[m];if(!x)return;x.cars++;x.cost+=(+v.lease_monthly||0)+(+v.insurance_annual||0);});
-      const u=(mtg[m]&&mtg[m].util)||{}; Object.keys(u).forEach(k=>{const x=C[k]&&C[k].m[m];if(x){x.rd+=+u[k].rd||0;x.ad+=+u[k].ad||0;}});});
+    months.forEach(m=>{fleetOf(V,m).forEach(v=>{const x=C[v.type]&&C[v.type].m[m];if(!x)return;const f=opFrac(v,m);if(f<=0)return;x.cars++;x.eq+=f;x.cost+=((+v.lease_monthly||0)+(+v.insurance_annual||0))*f;
+        if(f<1)x.adj+=Math.round(dimOf(m)*(1-f));});   // 稼働開始日より前の日は台数・原価・稼働可能日から除く（日割り）
+      const u=(mtg[m]&&mtg[m].util)||{}; Object.keys(u).forEach(k=>{const x=C[k]&&C[k].m[m];if(x){x.rd+=+u[k].rd||0;x.ad+=+u[k].ad||0;}});
+      Object.values(C).forEach(o=>{const x=o.m[m];x.ad=Math.max(0,x.ad-x.adj);});});
     rows.forEach(x=>{const v=vt[x.code],c=v&&C[v.type],mm=c&&c.m[x.ym];if(mm){mm.n+=+x.n||0;mm.sales+=+x.sales||0;}});
     // 期間の合計と平均
-    const L=Object.values(C).map(o=>{const t=months.reduce((a,m)=>{const x=o.m[m];a.carM+=x.cars;a.n+=x.n;a.sales+=x.sales;a.cost+=x.cost;a.rd+=x.rd;a.ad+=x.ad;return a;},{carM:0,n:0,sales:0,cost:0,rd:0,ad:0});
+    const L=Object.values(C).map(o=>{const t=months.reduce((a,m)=>{const x=o.m[m];a.carM+=x.eq;a.n+=x.n;a.sales+=x.sales;a.cost+=x.cost;a.rd+=x.rd;a.ad+=x.ad;return a;},{carM:0,n:0,sales:0,cost:0,rd:0,ad:0});
       t.gp=t.sales-t.cost; t.cars=o.m[now].cars||o.m[months[months.length-1]].cars; t.util=t.ad?t.rd/t.ad:null; t.unit=t.n?t.sales/t.n:null;
       t.sc=t.carM?t.sales/t.carM:null; t.gpc=t.carM?t.gp/t.carM:null; t.nc=t.carM?t.n/t.carM:null; t.avgCars=t.carM/months.length;
       return {c:o.c,m:o.m,t};}).filter(o=>o.t.carM>0||o.t.n>0);
@@ -605,7 +610,7 @@ window.FIN=(function(){
     // 集計期間をはっきり出す（オーナー指示 2026-12-03「集計期間を明記して」）
     const jd=(ym,d)=>(+ym.slice(0,4))+'年'+(+ym.slice(5))+'月'+d+'日', lastDay=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
     let h='<div class="fn-period">集計期間　<b>'+jd(months[0],1)+' 〜 '+jd(now,lastDay(now))+'</b>（'+months.length+'か月・返却日で数える）<small>'+ML(now)+'は今日（'+todayStr().slice(5).replace('-','/')+'）時点の予約を含む見込み</small></div>'
-      +'<div class="fn-note">クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>';
+      +'<div class="fn-note">クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。配車表の車両マスターに<b>稼働開始日</b>が入っている車は、その月は稼働開始日からの日割りで台数・原価・稼働可能日を数えます（例：15日開始なら0.55台）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>';
     h+='<div class="fn-h">クラス別ランキング <small>'+jd(months[0],1)+'〜'+jd(now,lastDay(now))+'・並び順：'+K.find(k=>k[0]===CPL_SORT)[1]+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl"><thead><tr><th>順位</th><th class="nm">クラス</th><th>台数<small>（今月）</small></th>'
       +K.map(([k,l])=>'<th class="srt'+(k===CPL_SORT?' on':'')+'" data-k="'+k+'">'+l+(k===CPL_SORT?' ▼':'')+'</th>').join('')
       +'<th>予約件数<small>（計）</small></th><th>売上<small>（計）</small></th><th>リース＋保険<small>（計）</small></th></tr></thead><tbody>'
@@ -617,7 +622,7 @@ window.FIN=(function(){
     // 月別の推移（クラス×月）
     h+='<div class="fn-h">月別（クラスごと） <small>'+jd(months[0],1)+'〜'+jd(now,lastDay(now))+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl fn-cplm"><thead><tr><th rowspan="2" class="nm">クラス</th>'+months.map(m=>'<th colspan="6" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'</tr><tr>'
       +months.map(()=>'<th class="sh d">台数</th><th class="sh">件数</th><th class="sh">売上</th><th class="sh">稼働率</th><th class="sh">粗利</th><th class="sh">1台あたり粗利</th>').join('')+'</tr></thead><tbody>'
-      +sorted.map(o=>'<tr><th class="nm">'+esc(o.c.id)+' <small>'+esc(o.c.name)+'</small></th>'+months.map(m=>{const x=o.m[m],gp=x.sales-x.cost;return '<td class="d">'+x.cars+'</td><td>'+x.n+'</td><td>'+yen(x.sales)+'</td><td>'+(x.ad?Math.round(x.rd/x.ad*100)+'%':'—')+'</td><td class="b'+(gp<0?' neg':'')+'">'+yen(gp)+'</td><td class="'+(gp<0?'neg':'')+'">'+(x.cars?yen(gp/x.cars):'—')+'</td>';}).join('')+'</tr>').join('')
+      +sorted.map(o=>'<tr><th class="nm">'+esc(o.c.id)+' <small>'+esc(o.c.name)+'</small></th>'+months.map(m=>{const x=o.m[m],gp=x.sales-x.cost;return '<td class="d">'+x.cars+'</td><td>'+x.n+'</td><td>'+yen(x.sales)+'</td><td>'+(x.ad?Math.round(x.rd/x.ad*100)+'%':'—')+'</td><td class="b'+(gp<0?' neg':'')+'">'+yen(gp)+'</td><td class="'+(gp<0?'neg':'')+'">'+(x.eq?yen(gp/x.eq):'—')+'</td>';}).join('')+'</tr>').join('')
       +'</tbody></table></div>';
     body.innerHTML=h;
   }
