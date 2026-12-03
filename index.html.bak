@@ -17448,15 +17448,29 @@ function FleetTimeline({data,fleet,onFleetChange,onChangeSchedule,today,maintena
   // ★ 稼働開始日（オーナー指示 2026-12-03「配車表から」）：車の行の📅から入れる。その1台・その欄だけ書く。進行管理の車両別損益・クラス別損益がこの日から日割り。予約・配車の可否には使わない
   const setOpStart=React.useCallback((v,val)=>{
     if(!sb)return; const cur=v.opStartDate||""; if(val===cur)return;
-    if(!window.confirm((v.name||"")+" "+(v.no||"")+" の稼働開始日を"+(val?"「"+val+"」にしますか？":"消しますか？")+"\n\n※新しく入った車だけ入れます。進行管理の損益（車両別・クラス別）がこの日から日割りになります。予約・配車には影響しません"))return;
     sb.from("bt_vehicles").update({op_start_date:val||null,updated_at:new Date().toISOString()}).eq("code",v.code).then(({error})=>{
       if(error){alert("保存できませんでした："+error.message);return;}
       if(typeof onVehiclesChange==="function")try{onVehiclesChange(vehicles.map(x=>x.code===v.code?{...x,opStartDate:val||""}:x));}catch(e){}
     });
   },[vehicles,onVehiclesChange]);
 
-  // 📅 稼働開始日のバッジ（PC＝稼働・隠すの隣に日付つき／スマホ＝名前の前にアイコンだけ。オーナー指摘 2026-12-03「なぜスマホに出ないの」）
-  const opBadge=v=><label onClick={e=>{e.stopPropagation();const i=e.currentTarget.querySelector("input");if(i&&i.showPicker){e.preventDefault();try{i.showPicker();}catch(x){}}}} title={v.opStartDate?"稼働開始日 "+v.opStartDate+"（クリックで変更・消すときは日付を空に）":"稼働開始日を入れる（新しく入った車だけ）"} style={{position:"relative",fontSize:8,fontWeight:700,marginLeft:isMobile?0:3,marginRight:isMobile?3:0,padding:"0 3px",borderRadius:3,cursor:"pointer",background:v.opStartDate?"#eff6ff":"#fff",color:v.opStartDate?"#1d4ed8":"#94a3b8",border:"1px solid "+(v.opStartDate?"#93c5fd":"#e2e8f0")}}>📅{isMobile?"":(v.opStartDate?" "+fmtD(v.opStartDate)+"〜":" 開始日")}<input type="date" value={v.opStartDate||""} onClick={e=>e.stopPropagation()} onChange={e=>setOpStart(v,e.target.value)} style={{position:"absolute",left:0,top:0,width:1,height:1,opacity:0,border:0,padding:0}}/></label>;
+  // 📅 稼働開始日のバッジ（PC＝稼働・隠すの隣に日付つき／スマホ＝名前の前にアイコンだけ）。押すと小さな入力画面（管理APPの中＝別サイトの枠の中では日付選択を外から開けないため、見える入力欄を出す。オーナー指摘 2026-12-03「開始日設定できない」）
+  const[opEdit,setOpEdit]=useState(null);
+  const opBadge=v=><span onClick={e=>{e.stopPropagation();setOpEdit({code:v.code,val:v.opStartDate||""});}} title={v.opStartDate?"稼働開始日 "+v.opStartDate+"（押して変更）":"稼働開始日を入れる（新しく入った車だけ）"} style={{fontSize:8,fontWeight:700,marginLeft:isMobile?0:3,marginRight:isMobile?3:0,padding:"0 3px",borderRadius:3,cursor:"pointer",background:v.opStartDate?"#eff6ff":"#fff",color:v.opStartDate?"#1d4ed8":"#94a3b8",border:"1px solid "+(v.opStartDate?"#93c5fd":"#e2e8f0")}}>📅{isMobile?"":(v.opStartDate?" "+fmtD(v.opStartDate)+"〜":" 開始日")}</span>;
+  const opDialog=()=>{if(!opEdit)return null;const v=vehicles.find(x=>x.code===opEdit.code);if(!v)return null;const close=()=>setOpEdit(null);
+    return ReactDOM.createPortal(<div onClick={close} style={{position:"fixed",inset:0,zIndex:99999,background:"rgba(15,23,42,.45)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:14,padding:"18px 18px 14px",width:"100%",maxWidth:340,boxShadow:"0 10px 30px rgba(0,0,0,.2)"}}>
+        <div style={{fontSize:15,fontWeight:800,color:"#0f172a",marginBottom:4}}>📅 稼働開始日</div>
+        <div style={{fontSize:13,fontWeight:700,color:"#2563eb",marginBottom:10}}>{v.name} {v.no}</div>
+        <input type="date" value={opEdit.val} onChange={e=>setOpEdit({...opEdit,val:e.target.value})} style={{width:"100%",boxSizing:"border-box",fontSize:16,padding:"10px 12px",border:"1px solid #cbd5e1",borderRadius:8}}/>
+        <div style={{fontSize:11,color:"#64748b",lineHeight:1.6,margin:"8px 0 12px"}}>新しく入った車だけ入れます。進行管理の損益（車両別・クラス別）がこの日から日割りになります。予約・配車には影響しません。</div>
+        <div style={{display:"flex",gap:8}}>
+          <button onClick={()=>{setOpStart(v,opEdit.val);close();}} disabled={!opEdit.val||opEdit.val===(v.opStartDate||"")} style={{flex:1,padding:"10px",borderRadius:8,border:"none",background:(!opEdit.val||opEdit.val===(v.opStartDate||""))?"#cbd5e1":"#2563eb",color:"#fff",fontWeight:800,fontSize:14,cursor:"pointer"}}>保存</button>
+          {v.opStartDate&&<button onClick={()=>{setOpStart(v,"");close();}} style={{padding:"10px 12px",borderRadius:8,border:"1px solid #fca5a5",background:"#fff",color:"#dc2626",fontWeight:700,fontSize:13,cursor:"pointer"}}>消す</button>}
+          <button onClick={close} style={{padding:"10px 12px",borderRadius:8,border:"1px solid #cbd5e1",background:"#fff",color:"#475569",fontWeight:700,fontSize:13,cursor:"pointer"}}>閉じる</button>
+        </div>
+      </div>
+    </div>,document.body);};
   // ★ 車両折りたたみ機能 (2026-05-26 オーナー要望): 個別車両を一時的に配車表から非表示
   //    保存先: localStorage (端末別) / value: vehicle_code 配列
   const[hiddenVeh,setHiddenVeh]=useState(()=>{try{return JSON.parse(localStorage.getItem("bt_fleet_hidden_v")||"[]");}catch(e){return [];}});
@@ -17651,6 +17665,7 @@ function FleetTimeline({data,fleet,onFleetChange,onChangeSchedule,today,maintena
           {dates.map(d=>{const dt=new Date(d);const dow=dt.getDay();const isToday=d===today;return <th key={d} style={{width:COL_W,minWidth:COL_W,height:44,textAlign:"center",borderRight:"1px solid #cbd5e1",background:isToday?"#dbeafe":"#f1f5f9",borderBottom:"2px solid #94a3b8",padding:0}}><div style={{fontSize:isMobile?9:11,fontWeight:600,color:isToday?"#1d4ed8":"#334155"}}>{dt.getDate()}<span style={{fontSize:isMobile?8:9,fontWeight:dow===0||dow===6?700:400,color:dow===0?"#dc2626":dow===6?"#2563eb":"#64748b",marginLeft:1}}>{WK[dow]}</span></div></th>;})}
         </tr></thead>
         <tbody>
+          {opDialog()}
           {groups.map((g,gi)=><React.Fragment key={g._key||g.type}>
             {brandView==="all"&&(gi===0||groups[gi-1]._brand!==g._brand)&&<tr><td colSpan={1+dates.length} style={{position:"sticky",left:0,zIndex:6,height:26,background:g._brand==="HDM"?"linear-gradient(90deg,#1e3a8a,#2b4ba0)":"linear-gradient(90deg,#047857,#059669)",color:"#fff",fontWeight:900,fontSize:isMobile?11:13,padding:isMobile?"0 8px":"0 12px",letterSpacing:".08em"}}>{g._brand==="HDM"?"🔵 HDM ／ HANDYMAN高松 運用車":"🟢 BT ／ BUDDICA 運用車"}</td></tr>}
             {rb&&rbHoldPos.before[gi]&&renderRbHoldRow(rbHoldPos.before[gi])}
@@ -25122,7 +25137,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.620-BT";
+const APP_VERSION="v1.0.621-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
