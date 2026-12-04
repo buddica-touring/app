@@ -759,12 +759,24 @@ window.FIN=(function(){
   document.addEventListener("change",ev=>{const el=ev.target;if(!el.matches||!el.matches("#finUPC .upc-in"))return;const P=upcCfg(),k=el.dataset.k,n=parseFloat(el.value);if(!isFinite(n))return;P[k]=n;try{localStorage.setItem("bt_upc_cfg",JSON.stringify(P));}catch(e){}if(UPC)renderUPC();});
   document.addEventListener("click",ev=>{const t=ev.target;if(!t)return;if(t.id==="upcReload")showUPC();if(t.classList&&t.classList.contains("upc-reset")){try{localStorage.removeItem("bt_upc_cfg");}catch(e){}if(UPC)renderUPC();}});
 
-  // 全店PL（spk-task/pl-all.html・オーナー指示 2026-12-04）用：この店の PL を勘定科目×月の数字だけで返す（PL タブと同じ loadPL・plMonth を使う＝数字を別に計算しない）
-  async function plData(fy){const D=await loadPL();const y=fy||pfOf(ymNow());const M=pfMonths(y);const R=M.map(m=>plMonth(D,m).o);
-    return {fy:y,months:M,gen:D.gen||"",rows:PL.map(([a,k])=>({a,k,v:R.map(o=>Math.round(o[a]||0))}))};}
-  // 全店PL から見えない枠（iframe）で ?pldata=1 で開かれた時だけ、PL の数字を親（nosh2318.github.io）へ1回返す。読むだけ
-  try{const q=new URLSearchParams(location.search);if(q.get("pldata")==="1"&&window.parent!==window){const O="https://nosh2318.github.io",ST="bt";
-    const go=()=>plData(+q.get("fy")||null).then(d=>parent.postMessage({type:"pl-data",store:ST,data:d},O),e=>parent.postMessage({type:"pl-data",store:ST,error:String((e&&e.message)||e)},O));
-    if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load",go);}}catch(e){}
-  return {plData,showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
+  // ===== PLサマリ（オーナー指示 2026-12-04「対象店舗のPLサマリ」「勘定科目だけのPL」）：この店の PL を勘定科目の行だけで出す。PL タブと同じ loadPL・plMonth（数字を別に計算しない）。読むだけ・入力は PL タブ
+  let PLS_FY=null;
+  async function showPLS(){
+    const body=$("finPLS"); if(!body)return;
+    body.innerHTML='<div class="fn-empty">読み込み中…</div>';
+    try{
+      const D=await loadPL(); if(PLS_FY==null)PLS_FY=pfOf(ymNow());
+      const M=pfMonths(PLS_FY), cur=ymNow(), R=M.map(m=>plMonth(D,m).o);
+      const cell=(v,b)=>'<td class="'+(b?'b':'')+(v<0?' neg':'')+'">'+(v<0?'('+num(-v)+')':num(v))+'</td>';
+      let h='<div class="fn-bar">'+pfSel("plsFy",PLS_FY)+'<button class="btn" id="plsReload">🔄 最新に更新</button></div>'
+        +'<div class="fn-tw"><table class="fn-t fn-m fn-pl"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+(m===cur?'now':'')+'">'+m.slice(0,4)+'年'+(+m.slice(5))+'月</th>').join('')+'<th>合計</th></tr></thead><tbody>';
+      PL.forEach(([a,k])=>{const vs=R.map(o=>Math.round(o[a]||0)), t=vs.reduce((s,v)=>s+v,0);
+        h+='<tr class="'+(k==="calc"?(a==="営業利益"?"tot pf":"tot"):"")+'"><th>'+esc(a)+'</th>'+vs.map(v=>cell(v)).join('')+cell(t,true)+'</tr>';});
+      h+='</tbody></table></div><div class="fn-note">PL タブと同じ数字を、勘定科目の行だけで表示しています（給与・家賃の枠は科目に合算）。金額の入力・修正は PL タブで行います。</div>';
+      body.innerHTML=h;
+      $("plsFy").onchange=e=>{PLS_FY=+e.target.value;showPLS();};
+      $("plsReload").onclick=showPLS;
+    }catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+  }
+  return {showPLS,showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
 })();
