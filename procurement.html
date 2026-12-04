@@ -916,6 +916,7 @@ tr.arcHide{display:none!important}
     <button class="tabbtn" data-v="cpl">🏆 クラス別損益</button>
     <button class="tabbtn" data-v="upc">📈 増車候補</button>
     <button class="tabbtn" data-v="pl">📒 PL</button>
+    <button class="tabbtn" data-v="all">🗂 全店PL</button>
     <button class="tabbtn" data-v="spend">🧾 店舗支出</button>
     <button class="tabbtn" data-v="plan">数値計画シミュレーション</button>
     <button class="tabbtn" data-v="karte">🚗 車両</button>
@@ -1031,6 +1032,7 @@ tr.arcHide{display:none!important}
   <div id="viewUPC" style="display:none"><p class="mobile-table-help">表は横にスワイプできます。</p><div class="fn-bar fn-top"><button class="btn" id="upcReload">🔄 最新に更新</button></div><div id="finUPC" class="fn"></div></div>
   <div id="viewSpend" style="display:none"><p class="mobile-table-help">表を横にスワイプすると、月別金額と合計を確認できます。</p><div id="finSpend" class="fn"></div></div>
   <div id="viewPL" style="display:none"><p class="mobile-table-help">表を横にスワイプすると、月別金額と合計を確認できます。</p><div id="finPL" class="fn"></div></div>
+  <div id="viewAll" style="display:none"><iframe id="allFrame" data-src="https://nosh2318.github.io/spk-task/pl-all.html" title="全店PL" style="width:100%;height:calc(100vh - 150px);min-height:640px;border:0;background:#fff"></iframe></div>
   <div id="viewKpi" style="display:none"><div style="text-align:right;margin:0 0 6px"><a href="https://nosh2318.github.io/spk-task/bt-mtg-2026h2.html?fresh=0924l" target="_blank" rel="noopener" style="font-size:12px;color:#64748b">別タブで開く ↗</a></div><iframe id="kpiFrame" data-src="https://nosh2318.github.io/spk-task/bt-mtg-2026h2.html?fresh=0924l" title="KPI" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
   <!-- 事故対応（オーナー指示 2026-11-29）：APP の事故タブと同じ部品をログインなし・読取専用で表示（accident.html）。開くたびに読み直し、離れたら閉じる。編集は APP で -->
   <div id="viewAcc" style="display:none"><div style="text-align:right;margin:0 0 6px"><a href="index.html?tab=accident" target="_blank" rel="noopener" style="font-size:12px;color:#64748b">APPで編集 ↗</a></div><iframe id="accFrame" data-src="accident.html" title="事故対応" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
@@ -1059,7 +1061,7 @@ tr.arcHide{display:none!important}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="insp-howto.js?v=1"></script>
-<script src="bt-fin.js?v=38"></script>
+<script src="bt-fin.js?v=39"></script>
 <script src="bt-summary.js?v=13"></script>
 <script src="vehicle-life.js?v=104"></script>
 <script>
@@ -2756,6 +2758,7 @@ document.querySelectorAll(".tabbtn").forEach(b=>b.addEventListener("click",()=>{
   $("viewUPC").style.display=v==="upc"?"":"none";
   $("viewSpend").style.display=v==="spend"?"":"none";
   $("viewPL").style.display=v==="pl"?"":"none";
+  $("viewAll").style.display=v==="all"?"":"none";
   $("viewPlan").style.display=v==="plan"?"":"none";
   $("viewAcc").style.display=v==="acc"?"":"none";
   {const f=$("accFrame");if(v==="acc")f.src=f.dataset.src+"?t="+Date.now();else if((f.getAttribute("src")||"about:blank")!=="about:blank")f.src="about:blank";}   // 事故対応：開くたびに最新を読む
@@ -2767,6 +2770,7 @@ document.querySelectorAll(".tabbtn").forEach(b=>b.addEventListener("click",()=>{
   if(v==="fleet")FIN.showFleet();   // 車両リスト・店舗支出・PL（オーナー指示 2026-11-20）：開くたびに正本から読む
   if(v==="spend")FIN.showSpend();
   if(v==="pl")FIN.showPL();
+  if(v==="all"){const f=$("allFrame");f.src=f.dataset.src+"?_="+Date.now();}   // 全店PL：開くたびに3店の PL を読み直す
   if(v==="resale"){const f=$("resaleFrame");f.src=f.dataset.src+"?t="+Date.now();}   // 出口シミュ（オーナー指示 2026-11-05）：resale-sim.html を埋め込み、開いた時だけ読む
   if(v==="sum")BTSUM.show();   // サマリ（本部サマリの高松だけ）
   if(v==="kpi"){const f=$("kpiFrame");if(!f.src)f.src=f.dataset.src;}   // KPI（オーナー指示 2026-11-01）：別ページを埋め込み、開いた時だけ読む
@@ -2781,7 +2785,7 @@ window.VL_PARK=function(){const pk=$("vlPark");Object.entries(HOSTV).forEach(([k
 window.VL_HOST=function(k,host){if(k==="proc"&&!$("viewProcHome").hidden)return;const el=$(HOSTV[k]);if(!el||!host)return;const fresh=el.parentNode!==host;host.appendChild(el);el.style.display="";if(k==="etc"){if(fresh)ETC_V=null;renderEtc();}if(k==="tire"){if(fresh)TIRE_V=null;renderTire();}if(k==="coat"){if(fresh)COAT_V=null;renderCoat();}};   // 開くたびに読み直す（仕入候補の仕入OKを反映）
 load();
 // 開いた時の既定タブ＝サマリ（オーナー指示 2026-11-01。以前は点検）。URL の ?tab=proc 等で最初から別タブを開ける（例 procurement.html?tab=proc＝仕入候補）
-(function(){let t="";try{const q=new URLSearchParams(location.search);t=q.get("tab")||"";if(!t||t==="manual"||q.get("view"))t="sum";}catch(e){}   // 既定＝サマリ（オーナー指示 2026-11-01、閲覧リンクも）
+(function(){if(/[?&]pldata=1/.test(location.search))return;let t="";try{const q=new URLSearchParams(location.search);t=q.get("tab")||"";if(!t||t==="manual"||q.get("view"))t="sum";}catch(e){}   // 既定＝サマリ（オーナー指示 2026-11-01、閲覧リンクも）
   if(t==="swap"){t="karte";try{VL._S.sec="relay";}catch(e){}}
   if(t==="tire"||t==="etc"||t==="coat"){try{VL._S.sec=t;}catch(e){}t="karte";}   // タイヤ・ETC・コーティングは車両ダッシュボードから開く
   const b=t&&document.querySelector('.tabbtn[data-v="'+t.replace(/[^a-z]/g,"")+'"]');

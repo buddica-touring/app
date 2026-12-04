@@ -759,5 +759,12 @@ window.FIN=(function(){
   document.addEventListener("change",ev=>{const el=ev.target;if(!el.matches||!el.matches("#finUPC .upc-in"))return;const P=upcCfg(),k=el.dataset.k,n=parseFloat(el.value);if(!isFinite(n))return;P[k]=n;try{localStorage.setItem("bt_upc_cfg",JSON.stringify(P));}catch(e){}if(UPC)renderUPC();});
   document.addEventListener("click",ev=>{const t=ev.target;if(!t)return;if(t.id==="upcReload")showUPC();if(t.classList&&t.classList.contains("upc-reset")){try{localStorage.removeItem("bt_upc_cfg");}catch(e){}if(UPC)renderUPC();}});
 
-  return {showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
+  // 全店PL（spk-task/pl-all.html・オーナー指示 2026-12-04）用：この店の PL を勘定科目×月の数字だけで返す（PL タブと同じ loadPL・plMonth を使う＝数字を別に計算しない）
+  async function plData(fy){const D=await loadPL();const y=fy||pfOf(ymNow());const M=pfMonths(y);const R=M.map(m=>plMonth(D,m).o);
+    return {fy:y,months:M,gen:D.gen||"",rows:PL.map(([a,k])=>({a,k,v:R.map(o=>Math.round(o[a]||0))}))};}
+  // 全店PL から見えない枠（iframe）で ?pldata=1 で開かれた時だけ、PL の数字を親（nosh2318.github.io）へ1回返す。読むだけ
+  try{const q=new URLSearchParams(location.search);if(q.get("pldata")==="1"&&window.parent!==window){const O="https://nosh2318.github.io",ST="bt";
+    const go=()=>plData(+q.get("fy")||null).then(d=>parent.postMessage({type:"pl-data",store:ST,data:d},O),e=>parent.postMessage({type:"pl-data",store:ST,error:String((e&&e.message)||e)},O));
+    if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load",go);}}catch(e){}
+  return {plData,showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
 })();
