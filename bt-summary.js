@@ -38,7 +38,7 @@ window.BTSUM=(function(){
   function trendHtml(o,ym,cw0,T,IB){
     const ks=Object.keys(o).filter(k=>k>="2026-08").sort(); let last=ks.filter(k=>(o[k].tot_c||0)>0).pop()||ym; if(last<ym)last=ym;
     const M=[]; for(let k="2026-08";k<=last;k=addYm(k,1))M.push(k);
-    const D=M.map(k=>{const m=o[k]||{},c=m.tot_c||0;return {k,r:m.tot_r||0,c,v:m.nveh||0,ur:utilOf(m).p,u:c?(m.tot_r||0)/c:null,ut:(T&&T.unitT&&T.unitT(k))||null,
+    const D=M.map(k=>{const m=o[k]||{},c=m.tot_c||0;return {k,r:RV(m),c,v:m.nveh||0,ur:utilOf(m).p,u:c?(m.tot_r||0)/c:null,ut:(T&&T.unitT&&T.unitT(k))||null,
       // インバウンド／国内（オーナー指示 2026-12-03）＝bt_inbound_monthly（サマリのインバウンド比率と同じ判定）。単価＝予約の売上÷件数（予約外売上は含まない）
       ...(()=>{const b=IB&&IB[k];if(!b||!b.c)return {ib:null,ic:null,dc:null,iu:null,du:null};const dc=b.c-b.ic;return {ib:b.ic/b.c,ic:b.ic,dc,iu:b.ic?b.ir/b.ic:null,du:dc?(b.r-b.ir)/dc:null};})()};});
     const P=[["r","売上",x=>yen(x),"bar"],["c","予約件数",x=>Math.round(x)+'件',"bar"],["v","稼働台数",x=>Math.round(x)+'台',"line"],["ur","稼働率",x=>Math.round(x*100)+'%',"line"],["u","予約単価",x=>yen(x),"line"]];   // 稼働率＝貸出日数÷稼働可能日数（直近3か月カードと同じ・オーナー指示 2026-12-03）
@@ -120,12 +120,13 @@ window.BTSUM=(function(){
       b.innerHTML=!D?'<span class="bs-m">—</span>':(!m||!m.c)?'<span class="bs-m">予約なし</span>':pct(m.ic,m.c)+' <small>（'+m.ic+'/'+m.c+'件）・売上 '+pct(m.ir,m.r)+'</small>';});
   }
   // 支出合計・損益（オーナー指示 2026-11-20）＝PLタブと同じ計算（FIN.summary）。支出合計＝売上原価＋販管費合計、損益＝売上−支出合計。ログインなしでも表示（bt_fin_view）
-  async function profit(yms){
-    const P=window.FIN?await FIN.summary(yms):null;
+  async function profit(yms,P0){
+    const P=P0!==undefined?P0:(window.FIN?await FIN.summary(yms):null);
     document.querySelectorAll('#bsM3 [data-pl]').forEach(el=>{const m=P&&P[el.getAttribute('data-pl')],f=el.getAttribute('data-f'),b=el.querySelector('b');
       if(!P){b.innerHTML='<span class="bs-m">—</span>';return;}
       const v=m?m[f]:0; b.innerHTML=f==='profit'?'<i style="font-style:normal;color:'+(v<0?'#c0392b':'#15803d')+'">'+(v<0?'−':'+')+yen(Math.abs(v))+'</i>':yen(v);});
   }
+  const RV=m=>(m.tot_r||0)+(m.fr||0);   // サマリの売上＝予約の売上（返却月・予約＋予約外）＋PL の売上枠
   async function show(){
     const body=document.getElementById("sumBody"); if(!body||busy)return; busy=true;
     const ym=ymNow(), yr=ym.slice(0,4), M3=[[ym,'当月'],[addYm(ym,1),'翌月'],[addYm(ym,2),'翌々月']];
@@ -139,10 +140,12 @@ window.BTSUM=(function(){
     try{
       const [d,T]=await Promise.all([rpc("bt_mtg_h2"),targets()]);
       const o=(d&&d.data)||{}, gen=d&&d.generated;
+      const P=window.FIN?await FIN.summary([...new Set(Object.keys(o).concat(M3.map(x=>x[0])))]):null;   // 売上枠（オーナー 2026-12-05「サマリの売上にも枠を足して」）
+      Object.keys(o).forEach(k=>{o[k].fr=(P&&P[k]&&P[k].fr)||0;}); M3.forEach(([k])=>{if(!o[k]&&P&&P[k]&&P[k].fr)o[k]={fr:P[k].fr};});
       document.getElementById("bsM3").innerHTML=M3.map(([k,l])=>{const m=o[k]||{},t=T.revT(k),c=T.cntT(k),u=utilOf(m),su=T.unitT(k),cu=m.tot_c?(m.tot_r||0)/m.tot_c:null,gp=su&&cu!=null?cu-su:null;
         return '<div class="bs-c"><div class="bs-ch">'+l+'<small>'+(+k.slice(5))+'月</small></div>'
-          +'<div class="bs-kpi"><b>'+yen(m.tot_r)+'</b><span>'+(t?'目標 '+yen(t)+'・<em>'+pct(m.tot_r||0,t)+'</em>':'目標 未設定')+'</span></div>'
-          +'<div class="bs-bar"><i style="width:'+(t?Math.min(100,Math.round((m.tot_r||0)/t*100)):0)+'%"></i></div>'
+          +'<div class="bs-kpi"><b>'+yen(RV(m))+'</b><span>'+(t?'目標 '+yen(t)+'・<em>'+pct(RV(m),t)+'</em>':'目標 未設定')+(m.fr?'・うち売上枠 '+yen(m.fr):'')+'</span></div>'
+          +'<div class="bs-bar"><i style="width:'+(t?Math.min(100,Math.round(RV(m)/t*100)):0)+'%"></i></div>'
           +'<div class="bs-land" data-land="'+k+'"><span>📈 着地見込み</span><b><span class="bs-m">計算中…</span></b></div>'
           +row('稼働率',(u.p==null?'—':Math.round(u.p*100)+'%')+' <small>/ 目標 '+Math.round(T_UTIL*100)+'%</small>')
           +row('予約件数',(m.tot_c||0)+'件'+(c?' <small>/ 目標 '+c+'件</small>':''))
@@ -152,13 +155,13 @@ window.BTSUM=(function(){
           +row('稼働台数',(m.nveh||0)+'台')
           +'<div class="bs-r" data-pl="'+k+'" data-f="cost"><span>支出合計</span><b><span class="bs-m">計算中…</span></b></div>'
           +'<div class="bs-r bs-pf" data-pl="'+k+'" data-f="profit"><span>損益</span><b><span class="bs-m">計算中…</span></b></div></div>';}).join('');
-      landing(T); profit(M3.map(x=>x[0]));
+      landing(T); profit(M3.map(x=>x[0]),P);
       const tr=document.getElementById("bsTr"); tr.innerHTML=trendHtml(o,ym,tr.clientWidth,T); trendHover(tr.querySelector(".bs-tr"));
       rpc("bt_inbound_monthly").then(ib=>{if(ib&&ib.data){tr.innerHTML=trendHtml(o,ym,tr.clientWidth,T,ib.data);trendHover(tr.querySelector(".bs-tr"));}});   // インバウンド／国内の段を足して描き直す
       const a={tR:0,aR:0,aRall:0,fR:0,tC:0,aC:0,aCall:0,rd:0,ad:0};
       for(let i=1;i<=12;i++){const k=yr+'-'+String(i).padStart(2,'0');a.tR+=T.revT(k);a.tC+=T.cntT(k);}
       Object.keys(o).filter(k=>k.slice(0,4)===yr).forEach(k=>{const mm=o[k];
-        if(k<=ym){a.aRall+=mm.tot_r||0;a.aCall+=mm.tot_c||0;if(T.revT(k))a.aR+=mm.tot_r||0;if(T.cntT(k))a.aC+=mm.tot_c||0;const u=utilOf(mm);a.rd+=u.rd;a.ad+=u.ad;}else a.fR+=mm.tot_r||0;});
+        if(k<=ym){a.aRall+=RV(mm);a.aCall+=mm.tot_c||0;if(T.revT(k))a.aR+=RV(mm);if(T.cntT(k))a.aC+=mm.tot_c||0;const u=utilOf(mm);a.rd+=u.rd;a.ad+=u.ad;}else a.fR+=RV(mm);});
       document.getElementById("bsYr").innerHTML='<div class="bs-kpi"><b>'+yen(a.aRall)+'</b><span>1月〜今月の実績・'+(a.tR?'年間目標 '+yen(a.tR)+'・<em>'+pct(a.aR,a.tR)+'</em>':'目標 未設定')+'</span></div>'
         +'<div class="bs-bar"><i style="width:'+(a.tR?Math.min(100,Math.round(a.aR/a.tR*100)):0)+'%"></i></div>'
         +row('先の月の予約済み売上（年内）',yen(a.fR))

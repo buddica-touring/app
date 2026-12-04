@@ -435,7 +435,7 @@ window.FIN=(function(){
 
   // サマリ用：指定した月の 売上・支出合計・損益（PL と同じ計算）。読めなければ null
   async function summary(yms){
-    try{const D=await loadPL();const out={};yms.forEach(m=>{const {o}=plMonth(D,m);out[m]={sales:o["売上高"],cost:o._cost,profit:o["売上高"]-o._cost};});return out;}catch(e){return null;}
+    try{const D=await loadPL();const out={};yms.forEach(m=>{try{const {o}=plMonth(D,m);out[m]={sales:o["売上高"],cost:o._cost,profit:o["売上高"]-o._cost,fr:Object.keys(o).filter(k=>k.indexOf("売上高/")===0).reduce((t,k)=>t+(+o[k]||0),0)};}catch(e){}});return out;}catch(e){return null;}
   }
   document.addEventListener("click",ev=>{if(ev.target&&ev.target.id==="fleetReload")showFleet();});
   async function planDailyRates(V,fleet,ym,startMonth){
