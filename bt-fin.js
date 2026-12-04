@@ -99,8 +99,10 @@ window.FIN=(function(){
       const ng='<td class="fn-odo-ng">異常値のため測定不能<br><small>'+esc(why)+'</small></td>';
       return '<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td>'+ng+ng;}
     // 予想はその車のメーター記録が3か月以上たまってから（オーナー指示 2026-12-04「最低3ヶ月のデータ溜まってから表示にしようか」）
+    // 起算は10月（オーナー指示 2026-12-04「スタートを10月にして」「起算を」）＝10/1以降に出発した予約のメーターだけ数える
+    const ODO_FROM="2026-10-01";
     // 記録の期間＝最初の出発メーターの日〜最新の返却メーターの日。ペース＝その間のメーター増分÷その期間。全車平均での代用はしない
-    const T=s=>Date.parse(String(s).slice(0,10)+"T00:00:00+09:00"), rs=(FV.ores[code]||[]).filter(r=>String(r.start_date)<=today&&!r._odoBad);
+    const T=s=>Date.parse(String(s).slice(0,10)+"T00:00:00+09:00"), rs=(FV.ores[code]||[]).filter(r=>String(r.start_date)>=ODO_FROM&&String(r.start_date)<=today&&!r._odoBad);
     let lo=null,loT=null,hi=null,hiT=null;
     rs.forEach(r=>{const so=Number(r.start_odo),eo=Number(r.end_odo);
       if(r.start_odo!=null&&so>0&&(lo==null||so<lo)){lo=so;loT=T(r.start_date);}
