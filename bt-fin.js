@@ -87,7 +87,7 @@ window.FIN=(function(){
       h+='</tbody></table></div>';});
     body.innerHTML=h;
   }
-  // 走行距離の3列（今・1年後・2年後）。予想は実績から＝その車のメーター記録の月間ペース（3か月未満の車は全車平均）。車両カルテと同じ（オーナー指示 2026-12-04「実績から計測試算すべき」）
+  // 走行距離の3列（今・1年後・2年後）。予想は実績から＝その車のメーター記録の月間ペース（記録3か月未満の車は出さない）（オーナー指示 2026-12-04「実績から計測試算すべき」）
   // 今の距離の下に出どころ（返却メーターの日付など）、1年後の下にその車の年間ペース
   function odoTds(code){const c=FV&&FV.odo&&FV.odo[code], km=x=>x==null?'—':Math.round(x).toLocaleString()+' km';
     if(!c||c.odo==null)return '<td>—</td><td>—</td><td>—</td>';
@@ -98,8 +98,17 @@ window.FIN=(function(){
     if(bad.length){const r=bad[bad.length-1],why=String(r.start_date).slice(5).replace(/^0/,'').replace('-0','-').replace('-','/')+' の'+(/出発/.test(r._bad||'')?'出発':'返却')+'メーター'+(bad.length>1?' ほか'+(bad.length-1)+'件':'');
       const ng='<td class="fn-odo-ng">異常値のため測定不能<br><small>'+esc(why)+'</small></td>';
       return '<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td>'+ng+ng;}
-    const f=y=>c.monKm>0?km(c.odo+c.monKm*12*y):'—';
-    return '<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td><td>'+f(1)+(c.monKm>0?'<br><small>年 '+Math.round(c.monKm*12).toLocaleString()+' km'+(c.paceOwn?'':'（全車平均）')+'</small>':'')+'</td><td>'+f(2)+'</td>';}
+    // 予想はその車のメーター記録が3か月以上たまってから（オーナー指示 2026-12-04「最低3ヶ月のデータ溜まってから表示にしようか」）
+    // 記録の期間＝最初の出発メーターの日〜最新の返却メーターの日。ペース＝その間のメーター増分÷その期間。全車平均での代用はしない
+    const T=s=>Date.parse(String(s).slice(0,10)+"T00:00:00+09:00"), rs=(FV.ores[code]||[]).filter(r=>String(r.start_date)<=today&&!r._odoBad);
+    let lo=null,loT=null,hi=null,hiT=null;
+    rs.forEach(r=>{const so=Number(r.start_odo),eo=Number(r.end_odo);
+      if(r.start_odo!=null&&so>0&&(lo==null||so<lo)){lo=so;loT=T(r.start_date);}
+      if(r.end_odo!=null&&eo>0&&String(r.end_date)<=today&&(hi==null||eo>hi)){hi=eo;hiT=T(r.end_date);}});
+    const mons=lo!=null&&hi!=null&&hi>lo&&hiT>loT?(hiT-loT)/864e5/30.44:0, odo1='<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td>';
+    if(mons<3){const w='<td class="fn-odo-wait">データ蓄積中<br><small>'+(loT!=null?md(loT)+'〜 '+(Math.floor(mons*10)/10)+'か月分（3か月で表示）':'メーター記録なし')+'</small></td>';return odo1+w+w;}
+    const mk=(hi-lo)/mons, f=y=>km(c.odo+mk*12*y);
+    return odo1+'<td>'+f(1)+'<br><small>年 '+Math.round(mk*12).toLocaleString()+' km（'+md(loT)+'〜 '+(Math.floor(mons*10)/10)+'か月分）</small></td><td>'+f(2)+'</td>';}
   // 1台の1項目だけ書く（他の列・他の車は送らない）
   document.addEventListener("change",async ev=>{
     const el=ev.target; if(!el.matches||!el.matches("#finFleet .fn-in"))return;
