@@ -51,7 +51,7 @@ window.FIN=(function(){
     const body=$("finFleet"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
     // 走行距離＝車両カルテ（vehicle-life.js）と同じ計算を使う：今の距離＝車両マスターと返却メーターの大きい方、1年後・2年後＝その車の実績の月間ペース×12・24か月（オーナー指示 2026-12-04）。開くたびに読み直す
-    try{const [V]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null]);FV=V;FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+    try{const [V]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null]);FV=V;FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};FV.ores=(typeof VL!=="undefined"&&VL._S&&VL._S.res)||{};renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
   function renderFleet(){
     const body=$("finFleet"), ym=ymNow(), list=fleetOf(FV,ym), CL={}; FV.classes.forEach(c=>CL[c.id]=c);
@@ -93,6 +93,11 @@ window.FIN=(function(){
     if(!c||c.odo==null)return '<td>—</td><td>—</td><td>—</td>';
     const md=t=>{const d=new Date(t+9*3600e3);return (d.getUTCMonth()+1)+'/'+d.getUTCDate();};
     const src=c.odoSrc?(c.odoSrc.k==="ret"?(c.odoSrc.t?md(c.odoSrc.t)+' 返却':'返却メーター'):c.odoSrc.k==="man"?(c.odoSrc.t?md(c.odoSrc.t)+' 手入力':'手入力'):'車両マスター'):'';
+    // メーターの記録に異常（出発が前回の返却より小さい・返却が前回と合わない）がある車は、予想を出さず「異常値のため測定不能」（オーナー指示 2026-12-04）。記録を直せば次に開いた時に予想が出る
+    const today=todayStr(), bad=(FV.ores[code]||[]).filter(r=>String(r.start_date)<=today&&(r._bad||r._odoBad)).sort((a,b)=>String(a.start_date).localeCompare(String(b.start_date)));
+    if(bad.length){const r=bad[bad.length-1],why=String(r.start_date).slice(5).replace(/^0/,'').replace('-0','-').replace('-','/')+' の'+(/出発/.test(r._bad||'')?'出発':'返却')+'メーター'+(bad.length>1?' ほか'+(bad.length-1)+'件':'');
+      const ng='<td class="fn-odo-ng">異常値のため測定不能<br><small>'+esc(why)+'</small></td>';
+      return '<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td>'+ng+ng;}
     const f=y=>c.monKm>0?km(c.odo+c.monKm*12*y):'—';
     return '<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td><td>'+f(1)+(c.monKm>0?'<br><small>年 '+Math.round(c.monKm*12).toLocaleString()+' km'+(c.paceOwn?'':'（全車平均）')+'</small>':'')+'</td><td>'+f(2)+'</td>';}
   // 1台の1項目だけ書く（他の列・他の車は送らない）
