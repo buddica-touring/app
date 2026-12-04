@@ -241,6 +241,9 @@ window.FIN=(function(){
   function pfSel(id,y){const now=pfOf(ymNow());let o='';for(let k=PL_START;k<=now+1;k++)o+='<option value="'+k+'"'+(k===y?' selected':'')+'>'+k+'年10月〜'+(k+1)+'年9月</option>';return '<select class="fn-fy" id="'+id+'">'+o+'</select>';}
   // 給与枠（オーナー指示 2026-11-20「給与枠を追加できるように アルバイト 社員 本部 など」）：給与手当＝会計の給与手当＋各枠の合計。枠は bt_pl_manual の account「給与手当/<枠名>」
   const SAL="給与手当", SAL_DEF=["アルバイト","社員","本部"];
+  // 枠のある科目：科目の値＝各枠の合計（給与手当は会計分も足す）。枠は account「科目/<枠名>」。売上高の追加枠（オーナー 2026-12-04「OTA手数料などに関連しない 他の数字とも関連しない 売上高の追加」「高松も同じに」）
+  const FR={"給与手当":SAL_DEF,"売上高":[]};
+  function frNames(D,a){const n=(FR[a]||[]).slice();(D.manRows||[]).forEach(r=>{const s=String(r.account||"");if(s.indexOf(a+"/")===0){const x=s.slice(a.length+1);if(x&&n.indexOf(x)<0)n.push(x);}});return n;}
   function salNames(D){const n=SAL_DEF.slice();(D.manRows||[]).forEach(r=>{const a=String(r.account||"");if(a.indexOf(SAL+"/")===0){const x=a.slice(SAL.length+1);if(x&&n.indexOf(x)<0)n.push(x);}});return n;}
   const FEE_H=0.18, FEE_B=0.16;   // OTA手数料：HANDYMAN 18%／BUDDICA 16%（cost-cpa.html と同じ・2026-10-26 オーナー指示）
   let PLD=null, PL_FY=null;
@@ -260,11 +263,12 @@ window.FIN=(function(){
     const o={}, auto={}, vc=vehCost(D.V,ym), mn=a=>D.MAN[ym+':'+a]; let used=0;
     const ac=cs=>{const v=(cs||[]).reduce((s,c)=>s+((D.A[c]&&D.A[c][ym]&&D.A[c][ym].all)||0),0);used+=v;return v;};
     PL.forEach(([a,k,x,y])=>{
-      if(k==="auto"){o[a]=a==="売上高"?((D.sales[ym]&&D.sales[ym].tot_r)||0):Math.round(D.fee[ym]||0)+ac(x);auto[a]=o[a];}
+      if(k==="auto"){o[a]=a==="売上高"?((D.sales[ym]&&D.sales[ym].tot_r)||0):Math.round(D.fee[ym]||0)+ac(x);auto[a]=o[a];
+        if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}   // 売上高の追加枠：売上高にだけ足す。OTA手数料は予約の売上から別に出すので変わらない
       else if(k==="veh"){o[a]=Math.round(vc[x])+ac(y);auto[a]=o[a];}
       else if(k==="mix"){auto[a]=ac(x)+(a==="雑費"?ac(unmapped(D)):0);o[a]=auto[a]+(mn(a)||0);
-        if(a===SAL)salNames(D).forEach(n=>{const v=mn(SAL+"/"+n)||0;o[SAL+"/"+n]=v;o[a]+=v;});}
-      else if(k==="man"){o[a]=mn(a)||0;}
+        if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}
+      else if(k==="man"){o[a]=mn(a)||0;if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}
       else if(k==="adop"){o[a]=Math.round((o["広告宣伝費"]||0)*AD_OP);auto[a]=o[a];}   // 広告運用＝広告宣伝費×20%（オーナー 2026-12-04「手数料にもう一段追加し 広告運用 として 広告費の20%を計上 各店」）
     });
     o["粗利"]=o["売上高"]-o["売上原価"];
@@ -309,7 +313,7 @@ window.FIN=(function(){
       return {group,monthly,total:monthly.reduce((sum,n)=>sum+n,0)};
     });
     let h='<div class="fn-bar">'+pfSel("plFy",PL_FY)+'<button class="btn" id="plReload">🔄 最新に更新</button></div>'
-      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料・車検・点検＝車両リストの金額×その月の稼働車　'
+      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料・車検・点検＝車両リストの金額×その月の稼働車　'
       +'<b class="lg m">会計</b> 業務APPの会計（出納帳の出金・カード）を科目ごとに反映。手入力欄に入れた分は上乗せ　<b class="lg w">空欄</b> 手入力（自動にする定義が決まったら順次自動に）</div>';
     h+='<div class="fn-cost-totals" aria-label="期の費用区分別合計">'+groupRows.map(({group,total})=>
       '<div>'+plCostBadge(group)+' <strong>'+yen(total)+'</strong></div>').join('')+'</div>';
@@ -317,16 +321,16 @@ window.FIN=(function(){
     PL.forEach(([a,k])=>{
       const group=plCostGroup(a,k);
       const tot=R.reduce((s,r)=>s+(r.o[a]||0),0), cls=k==="calc"?(a==="営業利益"?"tot pf":"tot"):(k==="auto"||k==="veh"||k==="adop")?"a":k==="mix"?"m":"w";
-      h+='<tr class="'+cls+'"><th>'+esc(a)+(group?' '+(k==="adop"?plCostBadge(group):plCostSelect(a,group)):'')+(k==="auto"||k==="veh"||k==="adop"?' <small>自動</small>':'')+((k==="man"||k==="mix")&&a!==SAL?' '+'<button class="fn-cp fn-rcp" data-rcp="'+esc(a)+'" title="この科目の手入力を、右の空いている月にコピーします（入っている月はそのまま）">→</button>':'')+'</th>';
+      h+='<tr class="'+cls+'"><th>'+esc(a)+(group?' '+(k==="adop"?plCostBadge(group):plCostSelect(a,group)):'')+(k==="auto"||k==="veh"||k==="adop"?' <small>自動</small>':'')+((k==="man"||k==="mix")&&!FR[a]?' '+'<button class="fn-cp fn-rcp" data-rcp="'+esc(a)+'" title="この科目の手入力を、右の空いている月にコピーします（入っている月はそのまま）">→</button>':'')+'</th>';
       R.forEach((r,i)=>{const m=M[i],v=r.o[a]||0;
-        if((k==="man"||k==="mix")&&a!==SAL){const mv=PLD.MAN[m+':'+a], au=r.auto[a]||0;
+        if((k==="man"||k==="mix")&&!FR[a]){const mv=PLD.MAN[m+':'+a], au=r.auto[a]||0;
           h+='<td>'+(k==="mix"&&au?'<div class="au" title="会計・カードの合計">'+num(au)+'</div>':'')+(CAN_EDIT?'<input class="fn-in pl" inputmode="numeric" data-ym="'+m+'" data-ac="'+esc(a)+'" value="'+(mv!=null?num(mv):'')+'">':(mv!=null?num(mv):''))+'</td>';}
         else h+='<td class="'+(v<0?'neg':'')+'">'+(k==="calc"&&v<0?'('+num(-v)+')':num(v))+'</td>';});
       h+='<td class="b'+(tot<0?' neg':'')+'">'+(tot<0?'('+num(-tot)+')':num(tot))+'</td></tr>';
-      if(a===SAL){
-        salNames(PLD).forEach(n=>{const ac=SAL+"/"+n, st=R.reduce((s,r)=>s+(r.o[ac]||0),0);
+      if(FR[a]){
+        frNames(PLD,a).forEach(n=>{const ac=a+"/"+n, st=R.reduce((s,r)=>s+(r.o[ac]||0),0);
           h+='<tr class="w sub"><th>└ '+esc(n)+' '+'<button class="fn-cp fn-rcp" data-rcp="'+esc(ac)+'" title="この科目の手入力を、右の空いている月にコピーします（入っている月はそのまま）">→</button>'+'</th>'+M.map(m=>{const mv=PLD.MAN[m+':'+ac];return '<td><input class="fn-in pl" inputmode="numeric" data-ym="'+m+'" data-ac="'+esc(ac)+'" value="'+(mv!=null?num(mv):'')+'"></td>';}).join('')+'<td class="b">'+num(st)+'</td></tr>';});
-        h+='<tr class="w sub"><th colspan="14"><input id="salNew" class="fn-sal" maxlength="20" placeholder="枠の名前（例：パート）"> <button class="btn" id="salAdd">＋給与枠</button></th></tr>';
+        h+='<tr class="w sub"><th colspan="14"><input class="fn-sal fn-frnew" maxlength="20" placeholder="'+(a===SAL?'枠の名前（例：パート）':'枠の名前（例：物販・その他売上）')+'"> <button class="btn fn-fradd" data-fr="'+esc(a)+'">＋'+(a===SAL?'給与枠':'売上枠')+'</button></th></tr>';
       }});
     for(const {group,monthly,total} of groupRows){
       h+='<tr class="tot fn-cost-group"><th>'+plCostBadge(group)+' 合計</th>'
@@ -337,7 +341,7 @@ window.FIN=(function(){
       +'</div>'+RC.note;
     body.innerHTML=h;
     $("plFy").onchange=e=>{PL_FY=+e.target.value;renderPL();};
-    $("salAdd").onclick=addSal;
+    body.querySelectorAll(".fn-fradd").forEach(b=>b.onclick=()=>addFr(b.dataset.fr,b));
     $("plReload").onclick=showPL;
   }
   document.addEventListener("change",async ev=>{
@@ -368,7 +372,7 @@ window.FIN=(function(){
   document.addEventListener("click",async ev=>{
     const b=ev.target&&ev.target.closest&&ev.target.closest("#finPL .fn-cp"); if(!b||!PLD)return;
     const m=b.dataset.cp, nx=addYm(m,1), pre=m+':', todo=[]; let kept=0;
-    Object.keys(PLD.MAN).forEach(id=>{if(id.indexOf(pre)!==0)return;const ac=id.slice(pre.length);if(PLD.MAN[nx+':'+ac]!=null){kept++;return;}todo.push([ac,PLD.MAN[id]]);});
+    Object.keys(PLD.MAN).forEach(id=>{if(id.indexOf(pre)!==0)return;const ac=id.slice(pre.length);if(ac.indexOf("売上高/")===0)return;if(PLD.MAN[nx+':'+ac]!=null){kept++;return;}todo.push([ac,PLD.MAN[id]]);});
     const ml=x=>(+x.slice(5))+'月';
     if(!todo.length){setStatus(ml(m)+"の手入力で、"+ml(nx)+"にコピーするものはありません"+(kept?"（"+kept+"件は"+ml(nx)+"に入力済み）":""));return;}
     document.querySelectorAll("#finPL .fn-cp").forEach(x=>x.disabled=true);
@@ -401,17 +405,17 @@ window.FIN=(function(){
     renderPL(); const tw=document.querySelector("#finPL .fn-tw"); if(tw)tw.scrollLeft=sl; window.scrollTo(sx,sy);
     setStatus(nm+"："+ok+"か月にコピーしました"+(ng?"・"+ng+"件は保存できませんでした":""));
   });
-  async function addSal(){
-    const el=$("salNew"), n=(el&&el.value||"").trim();
+  async function addFr(a,b){
+    const el=b&&b.parentNode&&b.parentNode.querySelector(".fn-frnew"), n=(el&&el.value||"").trim();
     if(!n)return;
     if(!/^[0-9A-Za-zぁ-んァ-ヶー一-鿿々〆・（）()＿_０-９Ａ-Ｚａ-ｚ-]{1,20}$/.test(n)){setStatus("枠の名前は、かな・カナ・漢字・英数字で20文字まで（空白・記号は使えません）");return;}   // DB の bt_fin_set_manual と同じ文字
-    if(salNames(PLD).indexOf(n)>=0){setStatus("「"+n+"」はもうあります");return;}
-    const b=$("salAdd"); if(b)b.disabled=true;
-    const {data,error}=await sb.rpc("bt_fin_set_manual",{p_key:VIEW_KEY,p_ym:PL_FY+"-10",p_account:SAL+"/"+n,p_amount:null});
+    if(frNames(PLD,a).indexOf(n)>=0){setStatus("「"+n+"」はもうあります");return;}
+    if(b)b.disabled=true;
+    const {data,error}=await sb.rpc("bt_fin_set_manual",{p_key:VIEW_KEY,p_ym:PL_FY+"-10",p_account:a+"/"+n,p_amount:null});
     if(b)b.disabled=false;
     if(error||!data){setStatus("追加できませんでした："+((error&&error.message)||""));return;}
-    PLD.manRows.push({id:data.id,ym:PL_FY+"-10",account:SAL+"/"+n,amount:null});
-    renderPL(); setStatus("給与枠「"+n+"」を追加しました");
+    PLD.manRows.push({id:data.id,ym:PL_FY+"-10",account:a+"/"+n,amount:null});
+    renderPL(); setStatus((a===SAL?"給与枠":"売上枠")+"「"+n+"」を追加しました");
   }
   // 手入力1セルだけ書く（id＝'YYYY-MM:科目'）。空欄に戻す＝null（行は消さない）
   document.addEventListener("change",async ev=>{
