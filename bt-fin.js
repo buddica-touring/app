@@ -50,7 +50,8 @@ window.FIN=(function(){
   async function showFleet(){
     const body=$("finFleet"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
-    try{FV=await loadVehicles();renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+    // 走行距離＝車両カルテ（vehicle-life.js）と同じ計算を使う：今の距離＝車両マスターと返却メーターの大きい方、1年後・2年後＝その車の月間ペース×12・24か月（オーナー指示 2026-12-04）。開くたびに読み直す
+    try{const [V]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null]);FV=V;FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
   function renderFleet(){
     const body=$("finFleet"), ym=ymNow(), list=fleetOf(FV,ym), CL={}; FV.classes.forEach(c=>CL[c.id]=c);
@@ -75,17 +76,24 @@ window.FIN=(function(){
     // 1台ずつ（ブランド別 → クラス別）
     ["BUDDICA","HDM"].forEach(b=>{const l=list.filter(v=>normBrand(v.brand)===b); if(!l.length)return; const a=l.filter(act).length;
       h+='<div class="fn-bh" style="background:'+BRC[b]+'">'+BRL[b]+' <small>計 '+l.length+'台（稼働 '+a+' ／ 未稼働 '+(l.length-a)+'）・維持コスト/月 '+yen(l.reduce((s,v)=>s+monthlyOf(v),0))+'</small></div>';
-      h+='<div class="fn-tw"><table class="fn-t fn-veh"><thead><tr><th>クラス</th><th>車種名</th><th>状態</th>'+COST.map(([,l,u])=>'<th>'+l+'<small>（'+u+'）</small></th>').join('')+'<th>月額計</th><th>年額計</th></tr></thead><tbody>';
+      h+='<div class="fn-tw"><table class="fn-t fn-veh"><thead><tr><th>クラス</th><th>車種名</th><th>状態</th><th>走行距離<small>（今）</small></th><th>1年後<small>（想定）</small></th><th>2年後<small>（想定）</small></th>'+COST.map(([,l,u])=>'<th>'+l+'<small>（'+u+'）</small></th>').join('')+'<th>月額計</th><th>年額計</th></tr></thead><tbody>';
       FV.classes.forEach(c=>{const g=l.filter(v=>v.type===c.id); if(!g.length)return; const ga=g.filter(act).length;
-        h+='<tr class="cg"><th colspan="9">'+esc(c.id)+' '+esc(c.name)+' <small>'+g.length+'台（稼働 '+ga+' ／ 未稼働 '+(g.length-ga)+'）</small></th></tr>';
+        h+='<tr class="cg"><th colspan="12">'+esc(c.id)+' '+esc(c.name)+' <small>'+g.length+'台（稼働 '+ga+' ／ 未稼働 '+(g.length-ga)+'）</small></th></tr>';
         g.forEach(v=>{const on=act(v),m=monthlyOf(v);
-          h+='<tr><td>'+esc(v.type)+'</td><td class="nm">'+esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':'')+'</td><td><span class="fn-st '+(on?'on':'off')+'">'+(on?'稼働':'未稼働')+'</span></td>'
+          h+='<tr><td>'+esc(v.type)+'</td><td class="nm">'+esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':'')+'</td><td><span class="fn-st '+(on?'on':'off')+'">'+(on?'稼働':'未稼働')+'</span></td>'+odoTds(v.code)
             +COST.map(([k])=>'<td>'+(CAN_EDIT?'<input class="fn-in" inputmode="numeric" data-vc="'+esc(v.code)+'" data-col="'+k+'" value="'+(+v[k]?num(v[k]):'')+'" placeholder="0">':(+v[k]?num(v[k]):'<span class="z">0</span>'))+'</td>').join('')
             +'<td class="b" data-mo="'+esc(v.code)+'">'+yen(m)+'</td><td data-yr="'+esc(v.code)+'">'+yen(m*12)+'</td></tr>';});
       });
       h+='</tbody></table></div>';});
     body.innerHTML=h;
   }
+  // 走行距離の3列（今・1年後・2年後）。今の距離の下に出どころ（返却メーターの日付など）
+  function odoTds(code){const c=FV&&FV.odo&&FV.odo[code], km=x=>x==null?'—':Math.round(x).toLocaleString()+' km';
+    if(!c||c.odo==null)return '<td>—</td><td>—</td><td>—</td>';
+    const md=t=>{const d=new Date(t+9*3600e3);return (d.getUTCMonth()+1)+'/'+d.getUTCDate();};
+    const src=c.odoSrc?(c.odoSrc.k==="ret"?(c.odoSrc.t?md(c.odoSrc.t)+' 返却':'返却メーター'):c.odoSrc.k==="man"?(c.odoSrc.t?md(c.odoSrc.t)+' 手入力':'手入力'):'車両マスター'):'';
+    const f=m=>c.monKm>0?km(c.odo+c.monKm*m):'—';
+    return '<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td><td>'+f(12)+'</td><td>'+f(24)+'</td>';}
   // 1台の1項目だけ書く（他の列・他の車は送らない）
   document.addEventListener("change",async ev=>{
     const el=ev.target; if(!el.matches||!el.matches("#finFleet .fn-in"))return;
