@@ -770,9 +770,11 @@ window.FIN=(function(){
       const cell=(v,b)=>'<td class="'+(b?'b':'')+(v<0?' neg':'')+'">'+(v<0?'('+num(-v)+')':num(v))+'</td>';
       let h='<div class="fn-bar">'+pfSel("plsFy",PLS_FY)+'<button class="btn" id="plsReload">🔄 最新に更新</button></div>'
         +'<div class="fn-tw"><table class="fn-t fn-m fn-pl"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+(m===cur?'now':'')+'">'+m.slice(0,4)+'年'+(+m.slice(5))+'月</th>').join('')+'<th>合計</th></tr></thead><tbody>';
-      PL.forEach(([a,k])=>{const vs=R.map(o=>Math.round(o[a]||0)), t=vs.reduce((s,v)=>s+v,0);
-        h+='<tr class="'+(k==="calc"?(a==="営業利益"?"tot pf":"tot"):"")+'"><th>'+esc(a)+'</th>'+vs.map(v=>cell(v)).join('')+cell(t,true)+'</tr>';});
-      h+='</tbody></table></div><div class="fn-note">PL タブと同じ数字を、勘定科目の行だけで表示しています（給与・家賃の枠は科目に合算）。金額の入力・修正は PL タブで行います。</div>';
+      // 行＝売上・原価・粗利・販管費・利益（オーナー 2026-12-04「売上 原価 粗利 固定費 変動費 利益」→「固定費 変動費→販管費」）
+      [["売上","tot",o=>o["売上高"]],["原価","",o=>o["売上原価"]],["粗利","tot",o=>o["粗利"]],["販管費","",o=>o["販管費合計"]],["利益","tot pf",o=>o["営業利益"]]].forEach(([n,cls,f])=>{
+        const vs=R.map(o=>Math.round(f(o)||0)), t=vs.reduce((s,v)=>s+v,0);
+        h+='<tr class="'+cls+'"><th>'+n+'</th>'+vs.map(v=>cell(v)).join('')+cell(t,true)+'</tr>';});
+      h+='</tbody></table></div><div class="fn-note">PL タブと同じ数字です。売上＝売上高、原価＝売上原価、販管費＝販管費合計、利益＝営業利益。金額の入力・修正は PL タブで行います。</div>';
       body.innerHTML=h;
       $("plsFy").onchange=e=>{PLS_FY=+e.target.value;showPLS();};
       $("plsReload").onclick=showPLS;
