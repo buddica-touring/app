@@ -880,12 +880,15 @@ function _licRowHTML(i){
   var mynaNote={ja:'マイナ免許証の方は、スマホ内の画像・スクリーンショット・PDFを添付できます（裏面は任意）。',en:'My Number (digital) license: attach a saved photo, screenshot, or PDF (back optional).',zh:'My Number數位駕照：可附加圖片、截圖或PDF（背面選填）。',ko:'마이나 면허증: 사진·스크린샷·PDF 첨부 가능(뒷면 선택).'}[LANG]||'マイナ免許証の方は、スマホ内の画像・スクリーンショット・PDFを添付できます（裏面は任意）。';
   return '<div style="margin-bottom:14px;padding:10px 11px;border:1px solid #e5e9f0;border-radius:10px">'
     +'<div class="licDrvNo" data-i="'+i+'" style="font-size:13px;font-weight:800;color:#0F1F45;margin-bottom:7px">'+T.driver+(licRegBase()+i+1)+'</div>'
-    +'<div style="font-size:11px;color:#64748b;margin-bottom:7px">'+mynaNote+'</div>'
-    +'<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:3px">'+T.front+'</div>'
+    +'<label style="display:flex;align-items:center;gap:8px;margin-bottom:9px;font-size:13px;font-weight:800;color:#0F1F45;cursor:pointer;line-height:1.4"><input type="checkbox" id="licaf'+i+'" onchange="licFgToggle('+i+',this.checked)" style="width:20px;height:20px;flex-shrink:0">'+(LIC_ACQ_T.fg[LANG]||LIC_ACQ_T.fg.ja)+'</label>'
+    +'<div id="licfh'+i+'" style="display:none;font-size:12px;color:#475569;margin-bottom:8px;line-height:1.5">'+(LIC_FG_T.hint[LANG]||LIC_FG_T.hint.ja)+'</div>'
+    +'<div id="licmy'+i+'" style="font-size:11px;color:#64748b;margin-bottom:7px">'+mynaNote+'</div>'
+    +'<div id="licfl'+i+'" style="font-size:12px;font-weight:700;color:#475569;margin-bottom:3px">'+T.front+'</div>'
     +'<input type="file" accept="image/*,application/pdf" id="licf'+i+'" style="width:100%;font-size:14px;margin-bottom:9px">'
-    +'<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:3px">'+backLabel+'</div>'
+    +'<div id="licbl'+i+'" style="font-size:12px;font-weight:700;color:#475569;margin-bottom:3px">'+backLabel+'</div>'
     +'<input type="file" accept="image/*,application/pdf" id="licb'+i+'" style="width:100%;font-size:14px">'
-    +_licAcqHTML(i)+'</div>';
+    +'<div id="lichb'+i+'" style="display:none"><div style="font-size:12px;font-weight:700;color:#475569;margin:9px 0 3px">'+(LIC_FG_T.home[LANG]||LIC_FG_T.home.ja)+'</div><input type="file" accept="image/*,application/pdf" id="lich'+i+'" style="width:100%;font-size:14px"></div>'
+    +'<div id="licacq'+i+'">'+_licAcqHTML(i)+'</div></div>';
 }
 // ★2026-10-12 免許の取得年月日（免許証左下・普通免許は「他」欄）を運転者ごとに必須入力→記録・6か月以内の判定・各店オペへの通知はDB関数 lic_report_acquired
 var LIC_ACQ_T={lab:{ja:'免許の取得年月日（必須）',en:'Date you obtained your license (required)',zh:'駕照取得日期（必填）',ko:'면허 취득일 (필수)'},
@@ -933,9 +936,27 @@ function licDSDis(h,on){ if(!h)return; var s=h.parentNode.querySelectorAll('sele
 function _licAcqHTML(i){
   return '<div style="font-size:12px;font-weight:700;color:#475569;margin:9px 0 3px">'+(LIC_ACQ_T.lab[LANG]||LIC_ACQ_T.lab.ja)+'</div>'
     +licDateSel('id="lica'+i+'"','',false)
-    +'<label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;font-weight:700;color:#334155;cursor:pointer;line-height:1.4"><input type="checkbox" id="licaf'+i+'" onchange="licDSDis(document.getElementById(\'lica'+i+'\'),this.checked)" style="width:20px;height:20px;flex-shrink:0">'+(LIC_ACQ_T.fg[LANG]||LIC_ACQ_T.fg.ja)+'</label>'
     +'<div style="font-size:11px;color:#64748b;margin-top:3px;line-height:1.5">'+(LIC_ACQ_T.hint[LANG]||LIC_ACQ_T.hint.ja)+'</div>'
     +(i===0?'<img src="license-acq-sample.jpg" alt="" loading="lazy" style="display:block;width:100%;max-width:360px;margin-top:6px;border-radius:8px;border:1px solid #e2e8f0">':'');  // ★2026-10-17 取得日の位置（左下「他」欄）の見本画像
+}
+// ★2026-12-06 外国の免許証・国際免許にチェックした時だけ パスポート(必須)・国際免許(必須)・本国免許(任意) に切替（送り先・DB書込は不変）
+var LIC_FG_T={
+  front:{ja:'パスポート（必須）',en:'Passport (required)',zh:'護照（必填）',ko:'여권 (필수)'},
+  back:{ja:'国際免許証・日本語の翻訳文（必須）',en:'International permit / Japanese translation (required)',zh:'國際駕照／日文翻譯文（必填）',ko:'국제운전면허증·일본어 번역문 (필수)'},
+  home:{ja:'本国の免許証（任意）',en:'Home-country license (optional)',zh:'本國駕照（選填）',ko:'본국 면허증 (선택)'},
+  hint:{ja:'パスポートと国際免許証（日本語の翻訳文でも可）が必要です。',en:'A passport and an international driving permit (or an official Japanese translation) are required.',zh:'需要護照與國際駕照（日文官方翻譯文亦可）。',ko:'여권과 국제운전면허증(일본어 공식 번역문도 가능)이 필요합니다.'},
+  need:{ja:'パスポートと国際免許の両方を選んでください',en:'Please select both your passport and international permit',zh:'請選擇護照與國際駕照兩者',ko:'여권과 국제면허증을 모두 선택해 주세요'}
+};
+function licFgToggle(i,on){
+  var T=_lict(), g=function(k){return document.getElementById(k+i);};
+  var backLabel={ja:'（免許証 裏面／任意）',en:'(License — Back / optional)',zh:'（駕照 背面／選填）',ko:'（면허증 뒷면／선택）'}[LANG]||'（免許証 裏面／任意）';
+  if(g('licfl'))g('licfl').textContent=on?(LIC_FG_T.front[LANG]||LIC_FG_T.front.ja):T.front;
+  if(g('licbl'))g('licbl').textContent=on?(LIC_FG_T.back[LANG]||LIC_FG_T.back.ja):backLabel;
+  if(g('lichb'))g('lichb').style.display=on?'block':'none';
+  if(g('licfh'))g('licfh').style.display=on?'block':'none';
+  if(g('licmy'))g('licmy').style.display=on?'none':'block';
+  if(g('licacq'))g('licacq').style.display=on?'none':'block';
+  licDSDis(g('lica'),on);
 }
 // 選択済みファイルを消さずに運転者行だけ追記（全体再描画しない）
 function licAddRow(){
@@ -954,8 +975,11 @@ async function licUpload(){
   for(var i=0;i<LIC_ROWS;i++){
     var fEl=document.getElementById('licf'+i), bEl=document.getElementById('licb'+i);
     var hasF=fEl&&fEl.files&&fEl.files[0], hasB=bEl&&bEl.files&&bEl.files[0];
-    if(hasF){ files.push({f:fEl.files[0],label:'driver'+(i+1)+'_front'}); }
-    if(hasB){ files.push({f:bEl.files[0],label:'driver'+(i+1)+'_back'}); }
+    var _fg0=document.getElementById('licaf'+i), _fg=!!(_fg0&&_fg0.checked), hEl=document.getElementById('lich'+i), hasH=_fg&&hEl&&hEl.files&&hEl.files[0];
+    if(_fg&&(hasF||hasB||hasH)&&!(hasF&&hasB)){ msg.innerHTML='<span style="color:#dc2626;font-weight:700">'+(LIC_FG_T.need[LANG]||LIC_FG_T.need.ja)+'</span>'; return; }
+    if(hasF){ files.push({f:fEl.files[0],label:'driver'+(i+1)+(_fg?'_passport':'_front')}); }
+    if(hasB){ files.push({f:bEl.files[0],label:'driver'+(i+1)+(_fg?'_idp':'_back')}); }
+    if(hasH){ files.push({f:hEl.files[0],label:'driver'+(i+1)+'_home'}); }
     if(hasF||hasB){ drvN++; var aEl=document.getElementById('lica'+i), fgEl=document.getElementById('licaf'+i), av=(fgEl&&fgEl.checked)?'foreign':(aEl&&aEl.value);  /* ★2026-10-12 外国の免許証・国際免許＝'foreign'（取得日の入力を省ける・配車表は「要目視確認」） */ if(!av){ msg.innerHTML='<span style="color:#dc2626;font-weight:700">'+(LIC_ACQ_T.need[LANG]||LIC_ACQ_T.need.ja)+'</span>'; return; } acqDates.push(av); }  // ★2026-10-11 人数=画像を選んだ運転者の行数(旧: 枚数÷2＝表面のみ2名が1名と記録された)
   }
   if(!files.length){ msg.innerHTML='<span style="color:#dc2626;font-weight:700">'+T.need+'</span>'; return; }
