@@ -59,7 +59,7 @@ window.FIN=(function(){
   async function loadAcc(){
     try{const {data,error}=await sb.rpc("bt_accident_board");if(error)throw error;
       const reps=(data&&data.reports)||[], by={};reps.forEach(r=>{if(r.vehicle_code)(by[r.vehicle_code]=by[r.vehicle_code]||[]).push(r);});
-      return {by,first:reps.map(r=>accDay(r).d).sort()[0]||"",err:""};
+      return {by,all:reps,first:reps.map(r=>accDay(r).d).sort()[0]||"",err:""};
     }catch(e){console.warn("[FIN] 事故歴",e&&e.message);return {by:{},first:"",err:e.message||String(e)};}
   }
   function accBadge(code){const A=FV&&FV.acc;if(!A)return "";
@@ -110,6 +110,9 @@ window.FIN=(function(){
     h+='<div class="fn-h">クラス別</div><div class="fn-tw"><table class="fn-t"><thead><tr><th>クラス</th><th>BUDDICA</th><th>HANDYMAN</th><th>計</th><th>稼働</th><th>未稼働</th><th>維持コスト/月</th></tr></thead><tbody>'
       +used.map(c=>{const l=list.filter(v=>v.type===c.id),a=l.filter(act).length,nb=l.filter(v=>normBrand(v.brand)==="BUDDICA").length;return '<tr><th>'+esc(c.id)+' <small>'+esc(c.name)+'</small></th><td>'+nb+'</td><td>'+(l.length-nb)+'</td><td class="b">'+l.length+'</td><td>'+a+'</td><td>'+(l.length-a)+'</td><td>'+yen(l.reduce((s,v)=>s+monthlyOf(v),0))+'</td></tr>';}).join('')
       +'<tr class="tot"><th>計</th><td>'+list.filter(v=>normBrand(v.brand)==="BUDDICA").length+'</td><td>'+list.filter(v=>normBrand(v.brand)==="HDM").length+'</td><td class="b">'+tot.n+'</td><td>'+tot.a+'</td><td>'+(tot.n-tot.a)+'</td><td>'+yen(mAll)+'</td></tr></tbody></table></div>';
+    // 車が分からない事故の記録（vehicle_code なし・今の車両に無い）は件数を出す＝「記録なし」と言い切らない（omni-review 2026-12-08）
+    if(FV.acc&&!FV.acc.err){const codes=new Set((FV.vs||[]).map(v=>v.code)),un=(FV.acc.all||[]).filter(r=>!r.vehicle_code||!codes.has(r.vehicle_code)).length;
+      if(un)h+='<div class="fn-note">🚨 どの車か分からない事故の記録が '+un+'件あります。下の「事故 記録なし」の車のものが含まれている可能性があります（未確認）。</div>';}
     // 1台ずつ（ブランド別 → クラス別）
     ["BUDDICA","HDM"].forEach(b=>{const l=list.filter(v=>normBrand(v.brand)===b); if(!l.length)return; const a=l.filter(act).length;
       h+='<div class="fn-bh" style="background:'+BRC[b]+'">'+BRL[b]+' <small>計 '+l.length+'台（稼働 '+a+' ／ 未稼働 '+(l.length-a)+'）・維持コスト/月 '+yen(l.reduce((s,v)=>s+monthlyOf(v),0))+'</small></div>';
