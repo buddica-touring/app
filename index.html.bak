@@ -5004,44 +5004,69 @@ function VehDetailList({vehicles,vehicleClasses,maintenance,onEdit}){
     <div style={{padding:"8px 12px",fontSize:10,color:"#94a3b8",borderTop:"1px solid #eef2f7"}}>{rows.length}台 ／ 横スクロールで全項目 ／ <b>見出しタップで並び替え（再タップで昇順↔降順）</b> ／ 行タップで編集 ／ 🛡️保険事業車 ⏸未稼働 ／ 保険・リースは月額 ／ 月次原価＝保険+リース+車検/12+点検/6+税/12</div>
   </div>;
 }
-/* ★2026-12-08 事故歴バッジ（オーナー依頼：売却時に事故歴を申告するためのログ）。車両マスター（車両→マスター）の各車に「事故 N件／記録なし」を出し、押すと詳細。
-   出どころ＝「事故」タブと同じ記録（bt_accident_reports＝Slack【事故報告】の取り込み・vehicle_code で車に紐づけ）＋案件 bt_accident_cases（修理・保険）。読むだけ・書き込みなし。
-   「記録なし」は事故タブに取り込まれた記録に無いという意味。取り込み開始（高松 2026-11-28・それより前は確認済みの投稿だけ）より前の事故は入っていない可能性がある。車に紐づかない記録は一覧の上に「未紐づけ」として出す。 */
-const VACC_T={rep:"bt_accident_reports",cas:"bt_accident_cases"};
+/* ★2026-12-08 事故歴バッジ（オーナー依頼：売却時に事故歴を申告するためのログ。同日「事故の内容もできるだけ詳細を紐付けて」）。
+   車両マスターの各車に「事故 N件／記録なし」を出し、押すと詳細（報告の全文・続報・写真・予約・修理/保険・その後の整備）。読むだけ・書き込みなし。
+   出どころ＝「事故」タブと同じ記録（Slack【事故報告】の取り込み・vehicle_code で車に紐づけ）。「記録なし」は事故タブに取り込まれた記録に無いという意味で、取り込み開始前の事故は入っていない可能性がある。
+   VACC.links＝記録に車が無い投稿を、本文・続報・予約・配車から Claude が調べて紐づけた結果（2026-12-08・すべて推定、根拠つき）。 */
+const VACC={rep:"bt_accident_reports",rpl:"bt_accident_replies",cas:"bt_accident_cases",ef:"https://ggqugvyskyiblxiycpci.supabase.co/functions/v1/bt-accident-sync",store:null,res:{t:"bt_reservations",sel:"id,start_date,end_date,insurance",s:"start_date",e:"end_date"},mnt:{t:"bt_maintenance",sel:"vehicle_code,start_date,label,work_detail,cost,actual_cost,workshop",date:"start_date",label:"label",detail:"work_detail"},links:{}};
 window._vAcc=window._vAcc||{p:null,d:null};
+const vAccDay=r=>r.occurred_on?{d:r.occurred_on,k:"発生日"}:{d:new Date(new Date(r.posted_at).getTime()+9*3600e3).toISOString().slice(0,10),k:"報告日"};
+const vAccClean=t=>String(t||"").replace(/<tel:[^|>]*\|([^>]*)>/g,"$1").replace(/<(https?:[^|>]*)\|([^>]*)>/g,"$2").replace(/<(https?:[^>]*)>/g,"$1").replace(/<@[A-Z0-9]+>/g,"").replace(/<!channel>|<!here>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim();
 function vAccLoad(force){const S=window._vAcc;if(S.p&&!force)return S.p;if(typeof sb==="undefined"||!sb)return Promise.resolve(null);
-  S.p=(async()=>{const{data:a,error}=await sb.from(VACC_T.rep).select("id,slack_ts,posted_at,title,plate4,occurred_on,occurred_raw,damage_part,stop_sale,next_action,reservation_id,vehicle_code,match_status,match_note,permalink,latest_reply,raw_text").eq("deleted",false).order("posted_at",{ascending:false}).limit(2000);
+  S.p=(async()=>{const C=VACC;
+    const{data:a,error}=await sb.from(C.rep).select("id,slack_ts,posted_at,title,plate4,occurred_on,occurred_raw,damage_part,stop_sale,next_action,reservation_id,vehicle_code,match_status,match_note,permalink,latest_reply,raw_text,files").eq("deleted",false).order("posted_at",{ascending:false}).limit(2000);
     if(error){S.p=null;throw error;}
-    const{data:cs}=await sb.from(VACC_T.cas).select("id,repair_status,insurance_status,repair_cost,claim_amount").limit(5000);const cm={};(cs||[]).forEach(c=>{cm[c.id]=c;});
-    const by={};(a||[]).forEach(r=>{const x={...r,_case:cm[r.id]||null};if(r.vehicle_code)(by[r.vehicle_code]=by[r.vehicle_code]||[]).push(x);});
-    const all=(a||[]).map(r=>({...r,_case:cm[r.id]||null}));const first=all.map(r=>vAccDay(r).d).sort()[0]||"";S.d={by,all,first,at:Date.now()};window.dispatchEvent(new Event("vacc-loaded"));return S.d;})();
+    const[cs,rp]=await Promise.all([sb.from(C.cas).select("id,assignee,repair_status,insurance_status,repair_cost,claim_amount").limit(5000),sb.from(C.rpl).select("parent_ts,text_raw,files,posted_at").eq("deleted",false).order("posted_at",{ascending:true}).limit(5000)]);
+    const cm={};((cs&&cs.data)||[]).forEach(c=>{cm[c.id]=c;});const rm={};((rp&&rp.data)||[]).forEach(x=>{(rm[x.parent_ts]=rm[x.parent_ts]||[]).push(x);});
+    const all=(a||[]).map(r=>{const L=C.links[r.id];const x={...r,_case:cm[r.id]||null,_replies:rm[r.slack_ts]||[],_link:L||null};
+      // 車：記録の車（照合が一致/推定/食い違い/不明）→ 無ければ調べて紐づけた車（推定）
+      x._code=r.vehicle_code||(L&&L.code)||null;x._via=r.vehicle_code?"記録":(L&&L.code?"調べて推定":null);return x;});
+    // 予約（予約番号がある記録だけ）
+    const ids=[...new Set(all.map(r=>r.reservation_id).filter(Boolean))];const rv={};
+    for(let i=0;i<ids.length;i+=200){const{data}=await sb.from(C.res.t).select(C.res.sel).in("id",ids.slice(i,i+200));(data||[]).forEach(x=>{rv[x.id]=x;});}
+    // 同じ車の整備・修理記録（車が分かる記録の車だけ）
+    const codes=[...new Set(all.map(r=>r._code).filter(Boolean))];const mt={};
+    if(codes.length){const{data}=await sb.from(C.mnt.t).select(C.mnt.sel).in("vehicle_code",codes).limit(5000);(data||[]).forEach(m=>{(mt[m.vehicle_code]=mt[m.vehicle_code]||[]).push(m);});}
+    const by={};all.forEach(x=>{x._res=x.reservation_id?rv[x.reservation_id]||null:null;if(x._code)(by[x._code]=by[x._code]||[]).push(x);});
+    const first=all.map(r=>vAccDay(r).d).sort()[0]||"";
+    S.d={by,all,first,mt,at:Date.now()};window.dispatchEvent(new Event("vacc-loaded"));return S.d;})();
   return S.p;}
 function useVAcc(){const[d,setD]=React.useState(window._vAcc.d);const[err,setErr]=React.useState("");
   React.useEffect(()=>{const h=()=>setD(window._vAcc.d);window.addEventListener("vacc-loaded",h);vAccLoad().then(x=>{if(x)setD(x);}).catch(e=>setErr(e.message||String(e)));return()=>window.removeEventListener("vacc-loaded",h);},[]);
   return{d,err};}
-const vAccDay=r=>r.occurred_on?{d:r.occurred_on,k:"発生日"}:{d:new Date(new Date(r.posted_at).getTime()+9*3600e3).toISOString().slice(0,10),k:"報告日"};
-const vAccClean=t=>String(t||"").replace(/<tel:[^|>]*\|([^>]*)>/g,"$1").replace(/<(https?:[^|>]*)\|([^>]*)>/g,"$2").replace(/<(https?:[^>]*)>/g,"$1").replace(/<@[A-Z0-9]+>/g,"").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim();
-function VehAccPop({v,list,onClose}){
+function VehAccPhotos({files}){
+  const[urls,setUrls]=React.useState(null);const[err,setErr]=React.useState("");const[busy,setBusy]=React.useState(false);
+  const imgs=(files||[]).filter(f=>/^image\//.test(f.mimetype||""));
+  React.useEffect(()=>()=>{(urls||[]).forEach(u=>{try{URL.revokeObjectURL(u);}catch(e){}});},[urls]);
+  if(!imgs.length)return null;
+  if(!urls)return <button disabled={busy} onClick={async()=>{setErr("");setBusy(true);try{const s=await sb.auth.getSession();const tk=s&&s.data&&s.data.session&&s.data.session.access_token;if(!tk)throw new Error("ログインが切れています");const out=[];for(const f of imgs){const r=await fetch(VACC.ef,{method:"POST",headers:{"Authorization":"Bearer "+tk,"Content-Type":"application/json"},body:JSON.stringify({action:"image",file_id:f.id,...(VACC.store?{store:VACC.store}:{})})});if(r.ok)out.push(URL.createObjectURL(await r.blob()));}setUrls(out);if(!out.length)setErr("写真を開けませんでした");}catch(e){setErr(e.message||String(e));}setBusy(false);}} style={{fontSize:11,padding:"3px 10px",borderRadius:6,border:"1px solid #cbd5e1",background:"#fff",cursor:"pointer"}}>{busy?"読込中…":"📷 写真 "+imgs.length+"枚を見る"}</button>;
+  return <div style={{display:"flex",flexWrap:"wrap",gap:6}}>{urls.map((u,i)=><a key={i} href={u} target="_blank" rel="noopener"><img src={u} style={{width:88,height:88,objectFit:"cover",borderRadius:6,border:"1px solid #e2e8f0"}}/></a>)}{err&&<span style={{color:"#b91c1c",fontSize:11}}>{err}</span>}</div>;
+}
+function VehAccPop({v,list,mt,first,onClose}){
   const Row=({k,val})=><div style={{display:"flex",gap:8,fontSize:12,lineHeight:1.55}}><div style={{width:76,flexShrink:0,color:"#64748b"}}>{k}</div><div style={{flex:1,minWidth:0,wordBreak:"break-word"}}>{val||<span style={{color:"#cbd5e1"}}>—</span>}</div></div>;
   const yen=n=>n==null?null:"¥"+Number(n).toLocaleString();
   const sorted=[...list].sort((a,b)=>vAccDay(b).d.localeCompare(vAccDay(a).d));
+  const mAfter=(d)=>(mt||[]).filter(m=>{const s=String(m[VACC.mnt.date]||"").slice(0,10);if(!s)return false;const diff=(new Date(s)-new Date(d))/864e5;return diff>=-1&&diff<=90&&!/車検|点検|洗車|オイル/.test(String(m[VACC.mnt.label]||""));}).sort((a,b)=>String(a[VACC.mnt.date]).localeCompare(String(b[VACC.mnt.date])));
   return <div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(15,23,42,.45)",zIndex:9000,display:"flex",alignItems:"center",justifyContent:"center",padding:12}}>
-    <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:12,width:"100%",maxWidth:560,maxHeight:"85vh",overflow:"auto",padding:"14px 16px"}}>
+    <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:12,width:"100%",maxWidth:600,maxHeight:"88vh",overflow:"auto",padding:"14px 16px"}}>
       <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}><div style={{fontSize:15,fontWeight:800,flex:1}}>🚨 事故歴：{v.name} <span style={{fontFamily:"monospace",color:"#2563eb"}}>{v.no}</span></div><button onClick={onClose} style={{border:"none",background:"none",fontSize:20,cursor:"pointer",color:"#64748b"}}>×</button></div>
-      <div style={{fontSize:11,color:"#64748b",marginBottom:10,lineHeight:1.5}}>{list.length?list.length+"件（新しい順）。":"記録はありません。"}出どころ：「事故」タブに取り込まれた記録（Slack【事故報告】、最古 {window._vAcc.d&&window._vAcc.d.first||"—"}）。それより前の事故は入っていない可能性があります（未確認）。修理状況・修理費は事故タブの案件入力。骨格まで直した「修復歴」かどうかはこの記録では判断できません。</div>
-      {sorted.map((r,i)=>{const dd=vAccDay(r);const c=r._case||{};const mc=r.match_status==="一致"?"#16a34a":r.match_status==="推定"?"#b45309":"#b91c1c";
+      <div style={{fontSize:11,color:"#64748b",marginBottom:10,lineHeight:1.5}}>{list.length?list.length+"件（新しい順）。":"記録はありません。"}出どころ：「事故」タブに取り込まれた記録（Slackの事故報告と続報、最古 {first||"—"}）。それより前の事故は入っていない可能性があります（未確認）。修理状況・修理費は事故タブの案件入力、予約は予約データ、整備・修理は車両の整備記録から。骨格まで直した「修復歴」かどうかはこの記録では判断できません。</div>
+      {sorted.map(r=>{const dd=vAccDay(r);const c=r._case||{};const ms=r._via==="調べて推定"?"推定（調べて紐づけ）":(r.match_status||"—");const mc=ms==="一致"?"#16a34a":/推定/.test(ms)?"#b45309":"#b91c1c";const R=r._res;const ma=mAfter(dd.d);
         return <div key={r.id} style={{border:"1px solid #e2e8f0",borderRadius:10,padding:"10px 12px",marginBottom:8}}>
           <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:6,flexWrap:"wrap"}}><span style={{fontSize:13,fontWeight:800}}>{dd.d}</span><span style={{fontSize:10,color:"#64748b"}}>（{dd.k}{r.occurred_on?"":"・発生日の記入なし"}）</span>
-            <span style={{fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:4,border:"1px solid "+mc,color:mc}}>車の照合：{r.match_status||"—"}</span></div>
+            <span style={{fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:4,border:"1px solid "+mc,color:mc}}>この車との紐づけ：{ms}</span></div>
+          {r._link&&<Row k="紐づけの根拠" val={r._link.basis}/>}
+          {!r._link&&r.match_note&&<Row k="照合メモ" val={r.match_note}/>}
           <Row k="事故箇所" val={r.damage_part}/>
           <Row k="件名" val={vAccClean(r.title)}/>
+          <Row k="予約" val={R?[R.id,(R[VACC.res.s]||"")+"〜"+(R[VACC.res.e]||""),R.insurance?"補償 "+R.insurance:null].filter(Boolean).join("／"):(r.reservation_id||"記入なし")}/>
           <Row k="販売停止" val={r.stop_sale}/>
-          <Row k="修理" val={[c.repair_status,c.repair_cost!=null?"修理費 "+yen(c.repair_cost):null].filter(Boolean).join("／")||"未入力"}/>
+          <Row k="修理" val={[c.repair_status,c.repair_cost!=null?"修理費 "+yen(c.repair_cost):null,c.assignee?"担当 "+c.assignee:null].filter(Boolean).join("／")||"未入力"}/>
           <Row k="保険・請求" val={[c.insurance_status,c.claim_amount?"補償請求 "+yen(c.claim_amount):null].filter(Boolean).join("／")||"未入力"}/>
-          {r.match_note&&<Row k="照合メモ" val={r.match_note}/>}
-          {r.latest_reply&&<Row k="最新の続報" val={vAccClean(r.latest_reply)}/>}
-          {r.raw_text&&<details style={{marginTop:4}}><summary style={{fontSize:11,color:"#2563eb",cursor:"pointer"}}>報告の全文</summary><div style={{fontSize:12,whiteSpace:"pre-wrap",background:"#f8fafc",borderRadius:6,padding:8,marginTop:4}}>{vAccClean(r.raw_text)}</div></details>}
-          {r.permalink&&<a href={r.permalink} target="_blank" rel="noopener" style={{fontSize:11,color:"#2563eb"}}>Slackの投稿を開く</a>}
+          <Row k="その後の整備" val={ma.length?<div>{ma.map((m,i)=><div key={i}>{String(m[VACC.mnt.date]).slice(0,10)} {m[VACC.mnt.label]||""}{m[VACC.mnt.detail]?"："+m[VACC.mnt.detail]:""}{(m.actual_cost||m.cost)?" "+yen(m.actual_cost||m.cost):""}{m.workshop?"（"+m.workshop+"）":""}</div>)}<div style={{fontSize:10,color:"#94a3b8"}}>事故の日から90日以内の、この車の整備記録（車検・点検・洗車・オイルを除く）。事故の修理かどうかは未確認</div></div>:"90日以内の記録なし"}/>
+          {r.raw_text&&<details style={{marginTop:4}} open><summary style={{fontSize:11,color:"#2563eb",cursor:"pointer"}}>報告の全文</summary><div style={{fontSize:12,whiteSpace:"pre-wrap",background:"#f8fafc",borderRadius:6,padding:8,marginTop:4}}>{vAccClean(r.raw_text)}</div></details>}
+          {r._replies.length>0&&<details style={{marginTop:4}}><summary style={{fontSize:11,color:"#2563eb",cursor:"pointer"}}>続報 {r._replies.length}件</summary>{r._replies.map((x,i)=><div key={i} style={{fontSize:12,whiteSpace:"pre-wrap",background:"#f8fafc",borderRadius:6,padding:8,marginTop:4}}><div style={{fontSize:10,color:"#94a3b8"}}>{new Date(new Date(x.posted_at).getTime()+9*3600e3).toISOString().slice(0,16).replace("T"," ")}</div>{vAccClean(x.text_raw)}</div>)}</details>}
+          <div style={{display:"flex",gap:10,alignItems:"center",marginTop:6,flexWrap:"wrap"}}><VehAccPhotos files={[...(r.files||[]),...r._replies.flatMap(x=>x.files||[])]}/>{r.permalink&&<a href={r.permalink} target="_blank" rel="noopener" style={{fontSize:11,color:"#2563eb"}}>Slackの投稿を開く</a>}</div>
         </div>;})}
     </div></div>;
 }
@@ -5049,28 +5074,27 @@ function VehAccBadge({v}){
   const{d,err}=useVAcc();const[open,setOpen]=React.useState(false);
   if(err)return <span title={err} style={{fontSize:10,color:"#b91c1c"}}>事故歴×</span>;
   if(!d)return <span style={{fontSize:10,color:"#cbd5e1"}}>…</span>;
-  const list=(d.by[v.code])||[];
-  const on=list.length>0;
+  const list=(d.by[v.code])||[];const on=list.length>0;const est=list.some(r=>r._via==="調べて推定"||r.match_status==="推定"||r.match_status==="食い違い");
   return <React.Fragment>
-    <button onClick={e=>{e.stopPropagation();setOpen(true);}} title={on?"事故の記録 "+list.length+"件（押すと詳細）":"「事故」タブに記録なし（最古の記録 "+(d.first||"—")+" より前は未確認）"} style={{fontSize:10,fontWeight:800,padding:"2px 7px",borderRadius:10,cursor:"pointer",whiteSpace:"nowrap",border:"1px solid "+(on?"#dc2626":"#cbd5e1"),background:on?"#fee2e2":"#fff",color:on?"#b91c1c":"#94a3b8"}}>{on?"🚨事故 "+list.length+"件":"事故 記録なし"}</button>
-    {open&&<VehAccPop v={v} list={list} onClose={()=>setOpen(false)}/>}
+    <button onClick={e=>{e.stopPropagation();setOpen(true);}} title={on?"事故の記録 "+list.length+"件（押すと詳細）":"「事故」タブに記録なし（最古の記録 "+(d.first||"—")+" より前は未確認）"} style={{fontSize:10,fontWeight:800,padding:"2px 7px",borderRadius:10,cursor:"pointer",whiteSpace:"nowrap",border:"1px solid "+(on?"#dc2626":"#cbd5e1"),background:on?"#fee2e2":"#fff",color:on?"#b91c1c":"#94a3b8"}}>{on?"🚨事故 "+list.length+"件"+(est?"（推定含む）":""):"事故 記録なし"}</button>
+    {open&&<VehAccPop v={v} list={list} mt={d.mt[v.code]} first={d.first} onClose={()=>setOpen(false)}/>}
   </React.Fragment>;
 }
-/* 一覧の上：事故歴ありの台数と、車に紐づかない記録（未紐づけ）を出す */
+/* 一覧の上：事故歴ありの台数と、車に紐づかない記録（送迎車・未確認）を出す */
 function VehAccSummary({vehicles}){
   const{d,err}=useVAcc();const[showUn,setShowUn]=React.useState(false);
   if(err)return <div style={{fontSize:11,color:"#b91c1c",marginBottom:8}}>事故歴を読み込めませんでした：{err}</div>;
   if(!d)return null;
   const codes=new Set((vehicles||[]).map(v=>v.code));
   const nCar=(vehicles||[]).filter(v=>(d.by[v.code]||[]).length).length;
-  const un=d.all.filter(r=>!r.vehicle_code||!codes.has(r.vehicle_code));
+  const nRec=(vehicles||[]).reduce((n,v)=>n+(d.by[v.code]||[]).length,0);
+  const un=d.all.filter(r=>!r._code||!codes.has(r._code));
   return <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",fontSize:11,color:"#475569",marginBottom:10,padding:"6px 10px",background:"#fff7ed",border:"1px solid #fed7aa",borderRadius:8}}>
-    <span>🚨 事故歴あり <b>{nCar}台</b>（記録 {(vehicles||[]).reduce((n,v)=>n+(d.by[v.code]||[]).length,0)}件）・出どころ「事故」タブ（最古の記録 {d.first||"—"}。それより前の事故は未確認）</span>
-    {un.length>0?<button onClick={()=>setShowUn(x=>!x)} style={{fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:6,border:"1px solid #dc2626",background:"#fff",color:"#b91c1c",cursor:"pointer"}}>車が分からない記録 {un.length}件（未確認）</button>:<span style={{color:"#16a34a"}}>全件が車に紐づいています</span>}
-    {showUn&&<div style={{width:"100%"}}>{un.map(r=>{const dd=vAccDay(r);return <div key={r.id} style={{fontSize:11,padding:"3px 0",borderTop:"1px dashed #fed7aa"}}>{dd.d}（{dd.k}）／ナンバー {r.plate4||"記入なし"}／{r.damage_part||vAccClean(r.title)||"—"}／{r.match_note||""} {r.permalink&&<a href={r.permalink} target="_blank" rel="noopener" style={{color:"#2563eb"}}>Slack</a>}</div>;})}</div>}
+    <span>🚨 事故歴あり <b>{nCar}台</b>（記録 {nRec}件）・出どころ「事故」タブ（最古の記録 {d.first||"—"}。それより前の事故は未確認）</span>
+    {un.length>0?<button onClick={()=>setShowUn(x=>!x)} style={{fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:6,border:"1px solid #dc2626",background:"#fff",color:"#b91c1c",cursor:"pointer"}}>車両マスターの車に紐づかない記録 {un.length}件</button>:<span style={{color:"#16a34a"}}>全件が車に紐づいています</span>}
+    {showUn&&<div style={{width:"100%"}}>{un.map(r=>{const dd=vAccDay(r);const k=r._link?r._link.kind:"未確認";return <div key={r.id} style={{fontSize:11,padding:"4px 0",borderTop:"1px dashed #fed7aa"}}><b style={{color:k==="送迎車"?"#475569":"#b91c1c"}}>［{k}］</b>{dd.d}（{dd.k}）／{r.damage_part||vAccClean(r.title).slice(0,40)||"—"}／{r._link?r._link.basis:(r.match_note||"")} {r.permalink&&<a href={r.permalink} target="_blank" rel="noopener" style={{color:"#2563eb"}}>Slack</a>}</div>;})}</div>}
   </div>;
 }
-
 function VehicleManager({vehicles,onVehiclesChange,vehicleClasses,onDeleteVehicle,highlightVehicle,maintenance}){
   const EMPTY={name:"",no:"",type:"A",grade:"",brand:"BUDDICA",seats:5,insuranceVeh:false,year:"",color:"",equip:"",insPrice:"",memo:"",insuranceAnnual:0,leaseMonthly:0,shakenCost:0,tenkenCost:0,carTax:0,oilIntervalKm:5000,inspectionDueDate:"",inspectionNextDate:"",tenkenDueDate:"",tenkenNextDate:"",chassisNo:"",insuranceCompany:"",insurancePolicyNo:"",insuranceStart:"",insuranceEnd:"",specs:{},opStartDate:""};
   const[modal,setModal]=useState(null);
@@ -25211,7 +25235,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.625-BT";
+const APP_VERSION="v1.0.626-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
