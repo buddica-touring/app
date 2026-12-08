@@ -163,6 +163,59 @@ function fltRow(x){
   var tx=pt?('お迎え時間 '+esc(pt)+'（お客様登録）'):(f?'お迎え時間 未登録 → 便の到着に合わせてお迎え':'お迎え時間・便 未登録 → 当日お客様に確認');
   return '<div class="r2b" style="margin-top:4px;font-size:13px">'+fl+' <span style="color:'+(pt?'#166534':'#92400e')+';font-weight:700">'+tx+'</span></div>';
 }
+/* ★2026-12-08 車両注意「貸出時説明必須」：APP（OPシート・タスクサマリー）と同じ表示・同じ記録（bt_lend_notice_acks）。見出しは常時・詳細はトグル。
+   「説明済み／接続確認済み」は予約×項目で1件だけ記録（開いただけでは記録しない）。取得＝RPC bt_staff_notice・記録＝bt_staff_notice_ack */
+var LN_MAP={}, LN_OPEN={}, LN_T=['DEL','PU','PUB','来店','PUB来店','貸出','出発受付'], LN_SHORT={explained:'説明',phone_checked:'接続確認'};
+function lnRpc(fn,body){return fetch(SB+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json();});}
+function saLoadNotice(d,cb){
+  var ids=[];((d&&d.tasks)||[]).forEach(function(x){if(x._id&&x.resv&&LN_T.indexOf(x.type)>=0)ids.push(x._id);});
+  if(!ids.length){LN_MAP={};cb&&cb();return;}
+  lnRpc("bt_staff_notice",{p_token:TOKEN,p_task_ids:ids}).then(function(j){if(j&&j.ok&&j.tasks)LN_MAP=j.tasks;cb&&cb();}).catch(function(){cb&&cb();}); /* 通信失敗時は直前の表示を保つ */
+}
+function lnWhenS(iso){try{return new Date(iso).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}catch(e){return "";}}
+function lnInner(tid){
+  var n=LN_MAP[tid]; if(!n)return '';
+  var checks=n.checks||[], acks=n.acks||{}, secs=n.sections||[], open=!!LN_OPEN[tid], te=esc(tid);
+  var allOk=checks.length>0&&checks.every(function(c){return !!acks[c.kind];});
+  var chips=checks.map(function(c){var ok=!!acks[c.kind];return '<span style="background:'+(ok?'#bbf7d0':'#fecaca')+';border-radius:5px;padding:1px 6px;font-size:12px;font-weight:700;white-space:nowrap">'+(ok?'✅':'⬜')+esc(LN_SHORT[c.kind]||c.label)+'</span>';}).join(' ');
+  var h='<div onclick="lnToggle(\''+te+'\')" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:pointer;padding:9px 11px;font-size:14px;font-weight:800;color:'+(allOk?'#166534':'#991b1b')+';line-height:1.4"><span style="flex:1;min-width:0">'+(open?'▼':'▶')+' '+esc(n.title)+'</span><span style="display:inline-flex;gap:4px;flex-shrink:0">'+chips+'</span></div>';
+  if(open){
+    h+='<div style="padding:2px 11px 10px;font-size:14px;color:#1f2937;line-height:1.55;border-top:1px solid #fecaca">';
+    secs.forEach(function(s){
+      h+='<div style="margin-top:7px"><div style="font-weight:800;color:#7f1d1d">【'+esc(s.h)+'】</div>';
+      if(s.text)h+='<div style="white-space:pre-wrap">'+esc(s.text)+'</div>';
+      (s.items||[]).forEach(function(it){h+='<div style="padding-left:12px;text-indent:-12px">・'+esc(it)+'</div>';});
+      h+='</div>';
+    });
+    h+='<div style="margin-top:9px;padding-top:7px;border-top:1px dashed #fca5a5">';
+    checks.forEach(function(c){var a=acks[c.kind];
+      h+='<label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-weight:700;cursor:pointer"><input type="checkbox" '+(a?'checked ':'')+'onchange="lnSetS(\''+te+'\',\''+esc(c.kind)+'\',this.checked)" style="width:22px;height:22px;flex-shrink:0"><span>'+esc(c.label)+'</span>'+(a?'<span style="font-size:12px;font-weight:500;color:#475569">（'+esc(a.by||'')+' '+lnWhenS(a.at)+'）</span>':'')+'</label>';
+    });
+    h+='</div></div>';
+  }
+  return h;
+}
+function lnHtml(x){
+  var n=x&&x._id&&LN_MAP[x._id]; if(!n)return '';
+  var allOk=(n.checks||[]).length>0&&(n.checks||[]).every(function(c){return !!(n.acks||{})[c.kind];});
+  return '<div class="lnb" data-ln="'+esc(x._id)+'" onclick="event.stopPropagation()" style="margin-top:8px;border-radius:8px;border:2px solid '+(allOk?'#16a34a':'#dc2626')+';background:'+(allOk?'#f0fdf4':'#fef2f2')+'">'+lnInner(x._id)+'</div>';
+}
+function lnPaint(tid){
+  var n=LN_MAP[tid]; if(!n)return;
+  var allOk=(n.checks||[]).length>0&&(n.checks||[]).every(function(c){return !!(n.acks||{})[c.kind];});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ln="'+String(tid).replace(/"/g,'')+'"]'),function(el){el.style.borderColor=allOk?'#16a34a':'#dc2626';el.style.background=allOk?'#f0fdf4':'#fef2f2';el.innerHTML=lnInner(tid);});
+}
+function lnToggle(tid){LN_OPEN[tid]=!LN_OPEN[tid];lnPaint(tid);}
+function lnApply(resv,kind,val){ /* 同じ予約の他タスク（返却側など）の表示にも同じチェック状態を反映 */
+  Object.keys(LN_MAP).forEach(function(k){var n=LN_MAP[k];if(n.resv!==resv)return;n.acks=n.acks||{};if(val)n.acks[kind]=val;else delete n.acks[kind];lnPaint(k);});
+}
+function lnSetS(tid,kind,on){
+  var n=LN_MAP[tid]; if(!n)return;
+  var prev=(n.acks||{})[kind];
+  lnApply(n.resv,kind,on?{by:CUR_STAFF,at:new Date().toISOString()}:null);
+  lnRpc("bt_staff_notice_ack",{p_token:TOKEN,p_task_id:tid,p_kind:kind,p_on:!!on}).then(function(j){if(!j||!j.ok)throw 0;})
+  .catch(function(){lnApply(n.resv,kind,prev||null);alert("保存できませんでした。もう一度お試しください");});
+}
 function taskCard(x){
   var t=x.type||"";
   var plate=x.plate?(" "+x.plate):"";
@@ -238,6 +291,7 @@ function taskCard(x){
     +fltRow(x)
     /* ★2026-11-24 nosh「全店共通」：予約の備考（bt_reservations.memo・サーバーで貸出/返却系だけ・##BCJ:除去済み）を黄色帯で表示（読むだけ） */
     +(String(x.rmemo||"").split("##BCJ:")[0].trim()?'<div class="rmemo" style="margin-top:7px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:13px;color:#78350f;white-space:pre-wrap;line-height:1.5">📝 備考：'+esc(String(x.rmemo).split("##BCJ:")[0].trim())+'</div>':'')
+    +lnHtml(x)
     +opStr
     +(chk?'<div class="r2b" style="margin-top:5px">'+chk+'</div>':'')+btns+(x.done||!window.okqSupBtn?'':window.okqSupBtn(x,typeLabel(t),tm,x.vehicle?(x.vehicle+plate):'',x.place||''))+'</div>';
 }
@@ -762,7 +816,7 @@ function load(){
     if(!d||d.ok===false){showErr(d&&d.error==="invalid_token"?"このURLは無効です（担当者へ連絡してください）":"読み込みに失敗しました");return;}
     try{CUR_STAFF=(d.staff&&d.staff.name)?d.staff.name:(typeof d.staff==="string"?d.staff:"");}catch(e){}
     try{SUE.ready(d.staff);}catch(e){}
-    saLoadHO(function(){saLoadLic(d,function(){nudgeLoad(d,"tkm",function(){render(d);});});});})
+    saLoadHO(function(){saLoadLic(d,function(){nudgeLoad(d,"tkm",function(){saLoadNotice(d,function(){render(d);});});});});})
   .catch(function(e){clearTimeout(to);showErr("通信エラー。電波を確認して再読み込みしてください");});
 }
 /* ★2026-09-23 引き継ぎ(申し送り) */

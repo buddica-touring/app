@@ -4040,6 +4040,71 @@ const TASK_META=(()=>{const o={};["PU", "BD", "洗車", "返却後洗車", "DEL"
 const RESMEMO_TYPES=["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"];
 function btResMemo(r){return r?String(r.resMemo||"").split("##BCJ:")[0].trim():"";}
 function ResMemoBand({memo,compact}){if(!memo)return null;return <div style={{marginTop:compact?3:6,padding:compact?"3px 6px":"8px 10px",background:"#fffbeb",border:"1px solid #fde68a",borderRadius:compact?5:8,fontSize:compact?9:12,fontWeight:compact?600:400,color:"#78350f",whiteSpace:"pre-wrap",lineHeight:1.4,textAlign:"left",width:"100%",flexBasis:"100%",boxSizing:"border-box",...(compact?{minWidth:140,maxWidth:260}:{})}}>📝 備考：{memo}</div>;}
+/* ★2026-12-08 車両注意「貸出時説明必須」：車両に紐づく注意事項（bt_vehicle_notices）を、その車が割り当たった貸出系タスクに表示（OPシート・タスクサマリー・個人ページ staff.html 共通）。
+   見出しは常時表示・詳細はトグル。「説明済み／接続確認済み」は予約×項目で bt_lend_notice_acks に1件だけ記録（トグルを開いただけでは記録しない・別予約へは引き継がない）。車の判定は task.assignedVehicle（車両変更に追随） */
+const LEND_NOTICE_TYPES=["DEL","PU","PUB","来店","PUB来店","貸出","出発受付"];
+const _LN={notices:{},acks:{},loaded:false,loading:false,again:false,ts:0,subs:new Set(),iv:null};
+function lnEmit(){_LN.subs.forEach(function(f){try{f();}catch(e){}});}
+async function lnLoad(force){
+  if(typeof sb==="undefined"||!sb)return;
+  if(_LN.loading){if(force)_LN.again=true;return;}
+  if(!force&&_LN.loaded&&Date.now()-_LN.ts<15000)return;
+  _LN.loading=true;
+  try{
+    const n=await sb.from("bt_vehicle_notices").select("*").eq("active",true);
+    if(n.error)throw n.error;
+    const nm={};(n.data||[]).forEach(function(r){nm[r.code]=r;});
+    const am={};
+    if(Object.keys(nm).length){
+      const a=await sb.from("bt_lend_notice_acks").select("*").eq("checked",true).gte("at",new Date(Date.now()-90*86400000).toISOString()).limit(1000);
+      if(a.error)throw a.error;
+      (a.data||[]).forEach(function(r){am[r.reservation_id+"|"+r.kind]=r;});
+    }
+    _LN.notices=nm;_LN.acks=am;_LN.loaded=true;_LN.ts=Date.now();lnEmit();
+  }catch(e){}finally{_LN.loading=false;if(_LN.again){_LN.again=false;lnLoad(true);}}
+}
+function lnFind(t){if(!t||!t.reservationId||LEND_NOTICE_TYPES.indexOf(t.type)<0)return null;const c=t.assignedVehicle;return c?(_LN.notices[c]||null):null;}
+function lnAck(t,n,kind){const a=_LN.acks[t.reservationId+"|"+kind];return(a&&a.checked&&a.vehicle_code===n.code)?a:null;}
+function lnWhen(iso){try{return new Date(iso).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});}catch(e){return "";}}
+async function lnSet(t,n,kind,on){
+  const key=t.reservationId+"|"+kind,prev=_LN.acks[key],at=new Date().toISOString();
+  let by="APP";try{const s=await sb.auth.getSession();const em=s&&s.data&&s.data.session&&s.data.session.user&&s.data.session.user.email;if(em)by=String(em).split("@")[0];}catch(e){}
+  if(on)_LN.acks[key]={reservation_id:t.reservationId,kind:kind,vehicle_code:n.code,checked:true,by_name:by,at:at};else delete _LN.acks[key];
+  lnEmit();
+  const r=await sb.from("bt_lend_notice_acks").upsert({reservation_id:t.reservationId,kind:kind,vehicle_code:n.code,checked:!!on,by_name:by,at:at},{onConflict:"reservation_id,kind"});
+  if(r.error){if(prev)_LN.acks[key]=prev;else delete _LN.acks[key];lnEmit();try{alert("チェックを保存できませんでした。もう一度お試しください");}catch(e){}return;}
+  lnLoad(true);
+}
+const LN_SHORT={explained:"説明",phone_checked:"接続確認"};
+function LendNoticeBand({t,compact}){
+  const[,tick]=React.useState(0);
+  const[open,setOpen]=React.useState(false);
+  React.useEffect(function(){const f=function(){tick(function(x){return x+1;});};_LN.subs.add(f);lnLoad(false);if(!_LN.iv)_LN.iv=setInterval(function(){if(_LN.subs.size&&!document.hidden)lnLoad(true);},20000);return function(){_LN.subs.delete(f);};},[]);
+  const n=lnFind(t);
+  if(!n)return null;
+  const checks=Array.isArray(n.checks)?n.checks:[],secs=Array.isArray(n.sections)?n.sections:[];
+  const allOk=checks.length>0&&checks.every(function(c){return !!lnAck(t,n,c.kind);});
+  const fs=compact?9:12,stop=function(e){e.stopPropagation();};
+  return <div onClick={stop} style={{marginTop:compact?3:6,flexBasis:"100%",width:"100%",boxSizing:"border-box",textAlign:"left",borderRadius:compact?5:8,border:"2px solid "+(allOk?"#16a34a":"#dc2626"),background:allOk?"#f0fdf4":"#fef2f2",...(compact?{minWidth:160,maxWidth:280}:{})}}>
+    <div onClick={function(e){e.stopPropagation();setOpen(!open);}} style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",cursor:"pointer",padding:compact?"3px 6px":"6px 10px",fontSize:fs,fontWeight:800,color:allOk?"#166534":"#991b1b",lineHeight:1.35}}>
+      <span style={{flex:1,minWidth:0}}>{open?"▼":"▶"} {n.title}</span>
+      <span style={{display:"inline-flex",gap:4,flexShrink:0,fontSize:fs-(compact?1:2),fontWeight:700}}>{checks.map(function(c){const ok=!!lnAck(t,n,c.kind);return <span key={c.kind} style={{background:ok?"#bbf7d0":"#fecaca",borderRadius:4,padding:"0 4px"}}>{ok?"✅":"⬜"}{LN_SHORT[c.kind]||c.label}</span>;})}</span>
+    </div>
+    {open&&<div style={{padding:compact?"2px 6px 5px":"2px 10px 8px",fontSize:fs,color:"#1f2937",fontWeight:500,lineHeight:1.5,borderTop:"1px solid #fecaca"}}>
+      {secs.map(function(s,i){return <div key={i} style={{marginTop:compact?3:6}}>
+        <div style={{fontWeight:800,color:"#7f1d1d"}}>【{s.h}】</div>
+        {s.text&&<div style={{whiteSpace:"pre-wrap"}}>{s.text}</div>}
+        {Array.isArray(s.items)&&s.items.map(function(it,j){return <div key={j} style={{paddingLeft:10,textIndent:-10}}>・{it}</div>;})}
+      </div>;})}
+      <div style={{marginTop:compact?4:8,paddingTop:compact?3:6,borderTop:"1px dashed #fca5a5"}}>
+        {checks.map(function(c){const a=lnAck(t,n,c.kind);return <label key={c.kind} style={{display:"flex",alignItems:"center",gap:6,padding:compact?"2px 0":"4px 0",fontWeight:700,cursor:"pointer"}}>
+          <input type="checkbox" checked={!!a} onChange={function(e){lnSet(t,n,c.kind,e.target.checked);}} style={{width:compact?14:18,height:compact?14:18,flexShrink:0}}/>
+          <span>{c.label}</span>{a&&<span style={{fontSize:fs-1,fontWeight:500,color:"#475569"}}>（{a.by_name||""} {lnWhen(a.at)}）</span>}
+        </label>;})}
+      </div>
+    </div>}
+  </div>;
+}
 function legTypeLabel(tp){if(tp==="PU"||tp==="PUB")return"PU";if(tp==="BD"||tp==="BDB")return"BD";if(tp==="来店"||tp==="PUB来店")return"来店";if(tp==="返却")return"返却";if(tp==="DEL"||tp==="貸出")return"貸出(不明)";if(tp==="COL"||tp==="返却待")return"返却(不明)";return tp||"";}
 /* ★2026-08-16 洗車タスクのカテゴリ導出=内容欄に「返却後洗車/翌日洗車/無稼働洗車/手動カテゴリ」を出しスタッフが何のための洗車か把握できるように。type="洗車"は用途が複数(翌日出発準備/無稼働/手動)あり種別だけでは区別不能→name/memoから導出。非洗車は""を返す(呼出側で従来ラベルにフォールバック)。 */
 /* ★2026-10-17 洗車の記載を統一(オーナー確定)：洗車(貸出前日)/当洗/事洗/返洗/内洗/外洗。旧カテゴリ(出発/フル等)の既存タスクは名前そのまま表示(データ不変)。 */
@@ -19030,6 +19095,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
                       {(t.ota==="J"||t.ota==="じゃらん")&&(t.type==="DEL"||t.type==="PU")&&(()=>{const njp=t.reservationId?nhaJpMap[t.reservationId]:null;const isPaid=njp&&njp.status==="paid";return <span style={{fontSize:isMob?9:8,fontWeight:800,padding:"1px 5px",borderRadius:3,background:isPaid?"#dcfce7":"#fef2f2",color:isPaid?"#059669":"#dc2626",border:"1px solid "+(isPaid?"#86efac":"#fecaca")}}>{isPaid?"💳済":"💳未"}</span>;})()}
                       {/* ★2026-09-23 撤去: 「傷+約款済 受付スキップ可／未サイン」バッジは、上段の 免許OK/約款OK/傷未確認 バッジと重複のため削除。引き継ぎボタンは上のバッジ行(18121)に統合 */}
                     </div>
+                    <LendNoticeBand t={t}/>
                   </div>;
               })}
               {washList.length>0&&<div>
@@ -20198,7 +20264,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
               <td style={{...cellR(2),textAlign:"center",fontWeight:700,color:resolvedT?"#1e293b":"#dc2626",background:missingTime?"#fef2f2":(resolvedT&&resolvedT!==t.time)?"#f5f3ff":cellR(2).background,padding:isTimeEdit?0:cellR(2).padding}} onClick={e=>{if(isTimeEdit)e.stopPropagation();}}>{isTimeEdit?<select value={t.time||""} onChange={e=>{e.stopPropagation();const v=e.target.value;if(!window.confirm((isWash?"洗車時間":"時間")+"を「"+(v||"クリア")+"」に変更しますか？")){return;}const u=mark({...t,time:v},"time");upd(t._id,u);}} style={{width:"100%",border:"none",background:"transparent",fontSize:9,fontWeight:700,color:t.time?"#1e293b":"#ccc",padding:"2px",cursor:"pointer",appearance:"none",WebkitAppearance:"none",textAlign:"center"}}><option value="">-</option>{TIME_OPTS.filter(o=>o).map(o=><option key={o} value={o}>{o}</option>)}</select>:missingTime?<span style={{color:"#dc2626",fontSize:8}}>⚠未</span>:<React.Fragment>{resolvedT||"-"}{resolvedT&&resolvedT!==t.time&&<div style={{fontSize:7,color:"#7c3aed",fontWeight:600,lineHeight:1}}>←{t.time||"空"}</div>}</React.Fragment>}</td>
               <td style={{...cellR(3),textAlign:"center",fontWeight:800,fontSize:9,whiteSpace:"nowrap",color:(srcRes&&srcRes.pickupTime&&(t.type==="PU"||t.type==="PUB"||t.type==="DEL"||t.type==="来店"))?"#fff":"#cbd5e1",background:(srcRes&&srcRes.pickupTime&&(t.type==="PU"||t.type==="PUB"||t.type==="DEL"||t.type==="来店"))?"#ee6a1c":cellR(3).background}}>{srcRes&&srcRes.pickupTime&&(t.type==="PU"||t.type==="PUB"||t.type==="DEL"||t.type==="来店")?"🚐"+srcRes.pickupTime:"-"}</td>
               <td style={{...cellR(3),fontWeight:700,color:tm.c,background:t.typeChange?"#f5f3ff":cellR(3).background}}>{washCat(t)||legTypeLabel(t.type)||"-"}{t.typeChange&&<div style={{fontSize:7,color:"#7c3aed",fontWeight:600,lineHeight:1}}>{t.typeChange}</div>}</td>
-              <td style={{...cellR(4),fontWeight:600,color:"#0f172a"}}>{(t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWashShown&&<span title="翌日対応に切り替えた洗車" style={{display:"inline-block",fontSize:7,fontWeight:800,color:"#fff",background:"#2563eb",borderRadius:3,padding:"1px 4px",marginRight:3}}>{t.type==="返却後洗車"?"🚿返洗(翌日)":"🚿当洗"}</span>}{(t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWash&&!t._nextDayWashShown&&<span title={t.type==="返却後洗車"?"翌日に切り替え済み・当日は行いません":"翌日（貸出当日）に切り替え済み・当日は行いません"} style={{display:"inline-block",fontSize:7,fontWeight:800,color:"#fff",background:"#94a3b8",borderRadius:3,padding:"1px 4px",marginRight:3}}>→翌日対応</span>}{washGate&&<span title={"この車両は本日 "+washGate+" に返却予定。洗車はそれ以降しかできません"} style={{display:"inline-block",fontSize:8,fontWeight:900,color:"#fff",background:"#dc2626",borderRadius:3,padding:"1px 5px",marginRight:3}}>🕒{washGate}以降</span>}{t.name||"-"}{(t.type==="洗車"||t.type==="返却後洗車")&&<button onClick={e=>{e.stopPropagation();toggleNextDayWash(t);}} title={t._nextDayWash?(t.type==="返却後洗車"?"当日対応に戻す":"前日対応に戻す"):(t.type==="返却後洗車"?"翌日対応に切り替え":"翌日（貸出当日）対応に切り替え＝当日貸出洗車")} style={{display:"inline-block",marginLeft:4,fontSize:7,fontWeight:700,padding:"1px 5px",borderRadius:4,background:t._nextDayWash?"#dbeafe":"#f1f5f9",color:t._nextDayWash?"#1d4ed8":"#475569",border:"1px solid "+(t._nextDayWash?"#93c5fd":"#cbd5e1"),cursor:"pointer",pointerEvents:"auto"}}>{t._nextDayWash?(t.type==="返却後洗車"?"当日に戻す":"前日に戻す"):"翌日対応"}</button>}{srcRes&&srcRes.mypageToken&&<a href={custPageUrl(srcRes.mypageToken,srcRes.ota,"&staff=1",srcRes.brand)} target="_blank" rel="noopener" onClick={e=>e.stopPropagation()} title={custPageLabel(srcRes.ota,srcRes.brand)+"（スタッフ代理）"} style={{marginLeft:5,fontSize:11,textDecoration:"none"}}>🪪</a>}{srcRes&&srcRes.mypageToken&&<button type="button" onClick={e=>copyCustLink(custPageUrl(srcRes.mypageToken,srcRes.ota,"",srcRes.brand),e)} title={custPageLabel(srcRes.ota,srcRes.brand)+"のリンクをコピー（お客様用）"} style={{marginLeft:3,fontSize:10,background:"none",border:"none",padding:0,cursor:"pointer"}}>🔗</button>}<BtShuttleLog t={t} size={8}/>{t.reservationId?<React.Fragment><LicenseBadge resvNo={t.reservationId} size={9} token={srcRes&&srcRes.mypageToken} ttype={t.type}/><NudgeBadge resvNo={t.reservationId} st="tkm"/></React.Fragment>:null}{t.reservationId?<SignBadge resvNo={t.reservationId} kind="terms" size={9} token={srcRes&&srcRes.mypageToken} ttype={t.type}/>:null}{t.reservationId?<React.Fragment><ShuttleBadge resvNo={t.reservationId} size={9} token={srcRes&&srcRes.mypageToken} pickup={srcRes&&srcRes.pickupTime} ttype={t.type}/><ChoiceBadge res={srcRes} size={9} token={srcRes&&srcRes.mypageToken} ttype={t.type}/></React.Fragment>:null}{t.reservationId?<JalanPayBadge resvNo={t.reservationId} ota={t.ota} size={9} ttype={t.type}/>:null}{t.reservationId&&HO_TASK_TYPES.includes(t.type)&&<HandoverBtn rid={t.reservationId} compact={true}/>}{RESMEMO_TYPES.includes(t.type)&&<ResMemoBand memo={btResMemo(srcRes)} compact={true}/>}</td>
+              <td style={{...cellR(4),fontWeight:600,color:"#0f172a"}}>{(t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWashShown&&<span title="翌日対応に切り替えた洗車" style={{display:"inline-block",fontSize:7,fontWeight:800,color:"#fff",background:"#2563eb",borderRadius:3,padding:"1px 4px",marginRight:3}}>{t.type==="返却後洗車"?"🚿返洗(翌日)":"🚿当洗"}</span>}{(t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWash&&!t._nextDayWashShown&&<span title={t.type==="返却後洗車"?"翌日に切り替え済み・当日は行いません":"翌日（貸出当日）に切り替え済み・当日は行いません"} style={{display:"inline-block",fontSize:7,fontWeight:800,color:"#fff",background:"#94a3b8",borderRadius:3,padding:"1px 4px",marginRight:3}}>→翌日対応</span>}{washGate&&<span title={"この車両は本日 "+washGate+" に返却予定。洗車はそれ以降しかできません"} style={{display:"inline-block",fontSize:8,fontWeight:900,color:"#fff",background:"#dc2626",borderRadius:3,padding:"1px 5px",marginRight:3}}>🕒{washGate}以降</span>}{t.name||"-"}{(t.type==="洗車"||t.type==="返却後洗車")&&<button onClick={e=>{e.stopPropagation();toggleNextDayWash(t);}} title={t._nextDayWash?(t.type==="返却後洗車"?"当日対応に戻す":"前日対応に戻す"):(t.type==="返却後洗車"?"翌日対応に切り替え":"翌日（貸出当日）対応に切り替え＝当日貸出洗車")} style={{display:"inline-block",marginLeft:4,fontSize:7,fontWeight:700,padding:"1px 5px",borderRadius:4,background:t._nextDayWash?"#dbeafe":"#f1f5f9",color:t._nextDayWash?"#1d4ed8":"#475569",border:"1px solid "+(t._nextDayWash?"#93c5fd":"#cbd5e1"),cursor:"pointer",pointerEvents:"auto"}}>{t._nextDayWash?(t.type==="返却後洗車"?"当日に戻す":"前日に戻す"):"翌日対応"}</button>}{srcRes&&srcRes.mypageToken&&<a href={custPageUrl(srcRes.mypageToken,srcRes.ota,"&staff=1",srcRes.brand)} target="_blank" rel="noopener" onClick={e=>e.stopPropagation()} title={custPageLabel(srcRes.ota,srcRes.brand)+"（スタッフ代理）"} style={{marginLeft:5,fontSize:11,textDecoration:"none"}}>🪪</a>}{srcRes&&srcRes.mypageToken&&<button type="button" onClick={e=>copyCustLink(custPageUrl(srcRes.mypageToken,srcRes.ota,"",srcRes.brand),e)} title={custPageLabel(srcRes.ota,srcRes.brand)+"のリンクをコピー（お客様用）"} style={{marginLeft:3,fontSize:10,background:"none",border:"none",padding:0,cursor:"pointer"}}>🔗</button>}<BtShuttleLog t={t} size={8}/>{t.reservationId?<React.Fragment><LicenseBadge resvNo={t.reservationId} size={9} token={srcRes&&srcRes.mypageToken} ttype={t.type}/><NudgeBadge resvNo={t.reservationId} st="tkm"/></React.Fragment>:null}{t.reservationId?<SignBadge resvNo={t.reservationId} kind="terms" size={9} token={srcRes&&srcRes.mypageToken} ttype={t.type}/>:null}{t.reservationId?<React.Fragment><ShuttleBadge resvNo={t.reservationId} size={9} token={srcRes&&srcRes.mypageToken} pickup={srcRes&&srcRes.pickupTime} ttype={t.type}/><ChoiceBadge res={srcRes} size={9} token={srcRes&&srcRes.mypageToken} ttype={t.type}/></React.Fragment>:null}{t.reservationId?<JalanPayBadge resvNo={t.reservationId} ota={t.ota} size={9} ttype={t.type}/>:null}{t.reservationId&&HO_TASK_TYPES.includes(t.type)&&<HandoverBtn rid={t.reservationId} compact={true}/>}{RESMEMO_TYPES.includes(t.type)&&<ResMemoBand memo={btResMemo(srcRes)} compact={true}/>}<LendNoticeBand t={t} compact={true}/></td>
               <td onClick={e=>{
                 e.stopPropagation();
                 if(!t.reservationId)return;
@@ -24271,7 +24337,7 @@ function App(){
                     {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&<InsBadge ins={t.insurance}/>}
                     {shOn(t)&&!t.done&&<div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",gap:4,marginTop:4}} onClick={e=>e.stopPropagation()}><HsaShuttleBtns t={t} all={dbTasks}/></div>}
                     {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&t.opts&&(t.opts.b>0||t.opts.c>0||t.opts.j>0||t.opts.usb>0)&&<span style={{display:"inline-flex",gap:3,flexShrink:0,flexWrap:"wrap"}}>{t.opts.b>0&&<span style={{background:"#fef3c7",color:"#92400e",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>BS×{t.opts.b}</span>}{t.opts.c>0&&<span style={{background:"#dbeafe",color:"#1e40af",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>CS×{t.opts.c}</span>}{t.opts.j>0&&<span style={{background:"#e0e7ff",color:"#4338ca",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>JS×{t.opts.j}</span>}{t.opts.usb>0&&<span style={{background:"#dcfce7",color:"#166534",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>🔌×{t.opts.usb}</span>}</span>}
-                    {RESMEMO_TYPES.includes(t.type)&&t.reservationId&&<ResMemoBand memo={btResMemo((data||[]).find(x=>x.id===t.reservationId))}/>}
+                    {RESMEMO_TYPES.includes(t.type)&&t.reservationId&&<ResMemoBand memo={btResMemo((data||[]).find(x=>x.id===t.reservationId))}/>}<LendNoticeBand t={t}/>
                     {(t.type==="その他"||t.type==="洗車"||t.type==="返却後洗車")&&String(t.memo||"").split("\n##BCJ:")[0].trim()&&<span style={{flexBasis:"100%",fontSize:11,color:t.done?"#94a3b8":"#475569",whiteSpace:"pre-wrap",lineHeight:1.4,marginTop:2}}>📝 {String(t.memo).split("\n##BCJ:")[0].trim()}</span>}
                   </div>;
                   const doneCount=dbTasks.filter(t=>t.done).length;
@@ -24423,7 +24489,7 @@ function App(){
                     {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&<InsBadge ins={t.insurance}/>}
                     {shOn(t)&&!t.done&&<div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",gap:4,marginTop:4}} onClick={e=>e.stopPropagation()}><HsaShuttleBtns t={t} all={dbTasks}/></div>}
                     {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&t.opts&&(t.opts.b>0||t.opts.c>0||t.opts.j>0||t.opts.usb>0)&&<span style={{display:"inline-flex",gap:3,flexShrink:0,flexWrap:"wrap"}}>{t.opts.b>0&&<span style={{background:"#fef3c7",color:"#92400e",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>BS×{t.opts.b}</span>}{t.opts.c>0&&<span style={{background:"#dbeafe",color:"#1e40af",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>CS×{t.opts.c}</span>}{t.opts.j>0&&<span style={{background:"#e0e7ff",color:"#4338ca",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>JS×{t.opts.j}</span>}{t.opts.usb>0&&<span style={{background:"#dcfce7",color:"#166534",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>🔌×{t.opts.usb}</span>}</span>}
-                    {RESMEMO_TYPES.includes(t.type)&&t.reservationId&&<ResMemoBand memo={btResMemo((data||[]).find(x=>x.id===t.reservationId))}/>}
+                    {RESMEMO_TYPES.includes(t.type)&&t.reservationId&&<ResMemoBand memo={btResMemo((data||[]).find(x=>x.id===t.reservationId))}/>}<LendNoticeBand t={t}/>
                     {(t.type==="その他"||t.type==="洗車"||t.type==="返却後洗車")&&String(t.memo||"").split("\n##BCJ:")[0].trim()&&<span style={{flexBasis:"100%",fontSize:11,color:t.done?"#94a3b8":"#475569",whiteSpace:"pre-wrap",lineHeight:1.4,marginTop:2}}>📝 {String(t.memo).split("\n##BCJ:")[0].trim()}</span>}
                   </div>;
                   const totalWork=dbTasks.length;
@@ -25240,7 +25306,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.627-BT";
+const APP_VERSION="v1.0.628-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
