@@ -51,8 +51,45 @@ window.FIN=(function(){
     const body=$("finFleet"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
     // 走行距離＝車両カルテ（vehicle-life.js）と同じ計算を使う：今の距離＝車両マスターと返却メーターの大きい方、1年後・2年後＝その車の実績の月間ペース×12・24か月（オーナー指示 2026-12-04）。開くたびに読み直す
-    try{const [V]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null]);FV=V;FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};FV.ores=(typeof VL!=="undefined"&&VL._S&&VL._S.res)||{};renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+    try{const [V,,A]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null,loadAcc()]);FV=V;FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};FV.ores=(typeof VL!=="undefined"&&VL._S&&VL._S.res)||{};FV.acc=A;renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
+  // 事故歴バッジ（オーナー指示 2026-12-08「ここにも事故バッジ」＝APP 車両マスター v1.0.625 と同じ記録）。
+  // 出どころ＝「事故対応」タブと同じ読取専用の関数 bt_accident_board（ログインなし・本文/予約番号/お客様名は返さない）。読むだけ・書き込みなし。失敗しても車両リストは出す
+  const accDay=r=>r.occurred_on?{d:r.occurred_on,k:"発生日"}:{d:new Date(new Date(r.posted_at).getTime()+9*3600e3).toISOString().slice(0,10),k:"報告日"};
+  async function loadAcc(){
+    try{const {data,error}=await sb.rpc("bt_accident_board");if(error)throw error;
+      const reps=(data&&data.reports)||[], by={};reps.forEach(r=>{if(r.vehicle_code)(by[r.vehicle_code]=by[r.vehicle_code]||[]).push(r);});
+      return {by,first:reps.map(r=>accDay(r).d).sort()[0]||"",err:""};
+    }catch(e){console.warn("[FIN] 事故歴",e&&e.message);return {by:{},first:"",err:e.message||String(e)};}
+  }
+  function accBadge(code){const A=FV&&FV.acc;if(!A)return "";
+    if(A.err)return '<br><span title="事故歴を読み込めませんでした：'+esc(A.err)+'" style="font-size:10px;color:#b91c1c">事故歴×</span>';
+    const n=(A.by[code]||[]).length;
+    return n?'<br><button data-acc="'+esc(code)+'" title="事故の記録 '+n+'件（押すと詳細）" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:10px;cursor:pointer;white-space:nowrap;border:1px solid #dc2626;background:#fee2e2;color:#b91c1c">🚨事故 '+n+'件</button>'
+      :'<br><span title="「事故対応」タブに記録なし（最古の記録 '+esc(A.first||"—")+' より前は未確認）" style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;white-space:nowrap;border:1px solid #cbd5e1;color:#94a3b8">事故 記録なし</span>';}
+  function accPop(code){const A=FV&&FV.acc;if(!A)return;const v=(FV.vs||[]).find(x=>x.code===code)||{};
+    const list=[...(A.by[code]||[])].sort((a,b)=>accDay(b).d.localeCompare(accDay(a).d));
+    const row=(k,val)=>'<div style="display:flex;gap:8px;font-size:12px;line-height:1.55"><div style="width:76px;flex-shrink:0;color:#64748b">'+k+'</div><div style="flex:1;min-width:0;word-break:break-word">'+(val?esc(val):'<span style="color:#cbd5e1">—</span>')+'</div></div>';
+    const o=document.createElement("div");o.id="finAccPop";
+    o.style.cssText="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:12px";
+    o.innerHTML='<div style="background:#fff;border-radius:12px;width:100%;max-width:560px;max-height:85vh;overflow:auto;padding:14px 16px">'
+      +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-size:15px;font-weight:800;flex:1">🚨 事故歴：'+esc(v.name||code)+' <span style="font-family:monospace;color:#2563eb">'+esc(v.plate_no||"")+'</span></div><button data-acc-close="1" style="border:none;background:none;font-size:20px;cursor:pointer;color:#64748b">×</button></div>'
+      +'<div style="font-size:11px;color:#64748b;margin-bottom:10px;line-height:1.5">'+list.length+'件（新しい順）。出どころ：「事故対応」タブの記録（Slack【事故報告】、最古 '+esc(A.first||"—")+'）。それより前の事故は入っていない可能性があります（未確認）。</div>'
+      +list.map(r=>{const dd=accDay(r),c=r.case||{},mc=r.match_status==="一致"?"#16a34a":r.match_status==="推定"?"#b45309":"#b91c1c";
+        return '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
+          +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800">'+esc(dd.d)+'</span><span style="font-size:10px;color:#64748b">（'+dd.k+(r.occurred_on?'':'・発生日の記入なし')+'）</span>'
+          +'<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid '+mc+';color:'+mc+'">車の照合：'+esc(r.match_status||"—")+'</span></div>'
+          +row("事故箇所",r.damage_part)+row("販売停止",r.stop_sale)
+          +row("修理",[c.repair_status,c.repair_cost!=null?"修理費 "+yen(c.repair_cost):null].filter(Boolean).join("／")||"未入力")
+          +row("保険・請求",[c.insurance_status,c.claim_amount?"補償請求 "+yen(c.claim_amount):null].filter(Boolean).join("／")||"未入力")
+          +(r.match_note?row("照合メモ",r.match_note):"")+'</div>';}).join('')
+      +'<div style="text-align:right"><button data-acc-tab="1" style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">「事故対応」タブで詳しく見る</button></div></div>';
+    document.body.appendChild(o);}
+  document.addEventListener("click",ev=>{const t=ev.target;if(!t||!t.closest)return;
+    const b=t.closest("[data-acc]");if(b){accPop(b.dataset.acc);return;}
+    const p=document.getElementById("finAccPop");if(!p)return;
+    if(t.closest("[data-acc-tab]")){p.remove();const tb=document.querySelector('.tabbtn[data-v="acc"]');if(tb)tb.click();return;}
+    if(t===p||t.closest("[data-acc-close]"))p.remove();});
   function renderFleet(){
     const body=$("finFleet"), ym=ymNow(), list=fleetOf(FV,ym), CL={}; FV.classes.forEach(c=>CL[c.id]=c);
     const act=v=>isAct(FV,ym,v.code);
@@ -80,7 +117,7 @@ window.FIN=(function(){
       FV.classes.forEach(c=>{const g=l.filter(v=>v.type===c.id); if(!g.length)return; const ga=g.filter(act).length;
         h+='<tr class="cg"><th colspan="12">'+esc(c.id)+' '+esc(c.name)+' <small>'+g.length+'台（稼働 '+ga+' ／ 未稼働 '+(g.length-ga)+'）</small></th></tr>';
         g.forEach(v=>{const on=act(v),m=monthlyOf(v);
-          h+='<tr><td>'+esc(v.type)+'</td><td class="nm">'+esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':'')+'</td><td><span class="fn-st '+(on?'on':'off')+'">'+(on?'稼働':'未稼働')+'</span></td>'+odoTds(v.code)
+          h+='<tr><td>'+esc(v.type)+'</td><td class="nm">'+esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':'')+accBadge(v.code)+'</td><td><span class="fn-st '+(on?'on':'off')+'">'+(on?'稼働':'未稼働')+'</span></td>'+odoTds(v.code)
             +COST.map(([k])=>'<td>'+(CAN_EDIT?'<input class="fn-in" inputmode="numeric" data-vc="'+esc(v.code)+'" data-col="'+k+'" value="'+(+v[k]?num(v[k]):'')+'" placeholder="0">':(+v[k]?num(v[k]):'<span class="z">0</span>'))+'</td>').join('')
             +'<td class="b" data-mo="'+esc(v.code)+'">'+yen(m)+'</td><td data-yr="'+esc(v.code)+'">'+yen(m*12)+'</td></tr>';});
       });
