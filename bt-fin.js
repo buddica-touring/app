@@ -56,17 +56,17 @@ window.FIN=(function(){
   // 事故歴バッジ（オーナー指示 2026-12-08「ここにも事故バッジ」＝APP 車両マスター v1.0.625 と同じ記録）。
   // 出どころ＝「事故対応」タブと同じ読取専用の関数 bt_accident_board（ログインなし・本文/予約番号/お客様名は返さない）。読むだけ・書き込みなし。失敗しても車両リストは出す
   const accDay=r=>r.occurred_on?{d:r.occurred_on,k:"発生日"}:{d:new Date(new Date(r.posted_at).getTime()+9*3600e3).toISOString().slice(0,10),k:"報告日"};
-  const ACC_FIX=new Set(["修理中","修理完了"]);   // オーナー 12/08「修理する・した もののみバッジ」＝事故タブの修理状況が 修理中・修理完了 の記録だけ（未着手・見積中・修理しない・未入力は出さない）
+  const accOn=r=>r.stop_sale==="する";   // オーナー 12/08「トリガを 販売停止にする がいい」＝事故報告の「販売停止：する」の記録だけ（しない・未記入は出さない）
   async function loadAcc(){
     try{const {data,error}=await sb.rpc("bt_accident_board");if(error)throw error;
-      const all=(data&&data.reports)||[], reps=all.filter(r=>r.case&&ACC_FIX.has(r.case.repair_status)), by={};reps.forEach(r=>{if(r.vehicle_code)(by[r.vehicle_code]=by[r.vehicle_code]||[]).push(r);});
+      const all=(data&&data.reports)||[], reps=all.filter(accOn), by={};reps.forEach(r=>{if(r.vehicle_code)(by[r.vehicle_code]=by[r.vehicle_code]||[]).push(r);});
       return {by,all:reps,first:all.map(r=>accDay(r).d).sort()[0]||"",err:""};
     }catch(e){console.warn("[FIN] 事故歴",e&&e.message);return {by:{},first:"",err:e.message||String(e)};}
   }
   function accBadge(code){const A=FV&&FV.acc;if(!A)return "";
     if(A.err)return '<br><span title="事故歴を読み込めませんでした：'+esc(A.err)+'" style="font-size:10px;color:#b91c1c">事故歴×</span>';
     const n=(A.by[code]||[]).length;
-    return n?'<br><button data-acc="'+esc(code)+'" title="修理中・修理完了の事故 '+n+'件（押すと詳細）" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:10px;cursor:pointer;white-space:nowrap;border:1px solid #dc2626;background:#fee2e2;color:#b91c1c">🚨事故 '+n+'件</button>'
+    return n?'<br><button data-acc="'+esc(code)+'" title="販売停止にした事故 '+n+'件（押すと詳細）" style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:10px;cursor:pointer;white-space:nowrap;border:1px solid #dc2626;background:#fee2e2;color:#b91c1c">🚨事故 '+n+'件</button>'
       :'';}
   function accPop(code){const A=FV&&FV.acc;if(!A)return;const v=(FV.vs||[]).find(x=>x.code===code)||{};
     const list=[...(A.by[code]||[])].sort((a,b)=>accDay(b).d.localeCompare(accDay(a).d));
@@ -75,7 +75,7 @@ window.FIN=(function(){
     o.style.cssText="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:12px";
     o.innerHTML='<div style="background:#fff;border-radius:12px;width:100%;max-width:560px;max-height:85vh;overflow:auto;padding:14px 16px">'
       +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-size:15px;font-weight:800;flex:1">🚨 事故歴：'+esc(v.name||code)+' <span style="font-family:monospace;color:#2563eb">'+esc(v.plate_no||"")+'</span></div><button data-acc-close="1" style="border:none;background:none;font-size:20px;cursor:pointer;color:#64748b">×</button></div>'
-      +'<div style="font-size:11px;color:#64748b;margin-bottom:10px;line-height:1.5">'+list.length+'件（修理中・修理完了の事故だけ・新しい順）。出どころ：「事故対応」タブの記録（Slack【事故報告】、最古 '+esc(A.first||"—")+'）。それより前の事故は入っていない可能性があります（未確認）。</div>'
+      +'<div style="font-size:11px;color:#64748b;margin-bottom:10px;line-height:1.5">'+list.length+'件（販売停止にした事故だけ・新しい順）。出どころ：「事故対応」タブの記録（Slack【事故報告】、最古 '+esc(A.first||"—")+'）。それより前の事故は入っていない可能性があります（未確認）。</div>'
       +list.map(r=>{const dd=accDay(r),c=r.case||{},mc=r.match_status==="一致"?"#16a34a":r.match_status==="推定"?"#b45309":"#b91c1c";
         return '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
           +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800">'+esc(dd.d)+'</span><span style="font-size:10px;color:#64748b">（'+dd.k+(r.occurred_on?'':'・発生日の記入なし')+'）</span>'
@@ -113,7 +113,7 @@ window.FIN=(function(){
       +'<tr class="tot"><th>計</th><td>'+list.filter(v=>normBrand(v.brand)==="BUDDICA").length+'</td><td>'+list.filter(v=>normBrand(v.brand)==="HDM").length+'</td><td class="b">'+tot.n+'</td><td>'+tot.a+'</td><td>'+(tot.n-tot.a)+'</td><td>'+yen(mAll)+'</td></tr></tbody></table></div>';
     // 車が分からない事故の記録（vehicle_code なし・今の車両に無い）は件数を出す＝「記録なし」と言い切らない（omni-review 2026-12-08）
     if(FV.acc&&!FV.acc.err){const codes=new Set((FV.vs||[]).map(v=>v.code)),un=(FV.acc.all||[]).filter(r=>!r.vehicle_code||!codes.has(r.vehicle_code)).length;
-      if(un)h+='<div class="fn-note">🚨 修理中・修理完了の事故で、どの車か分からない記録が '+un+'件あります（バッジの無い車のものが含まれている可能性・未確認）。</div>';}
+      if(un)h+='<div class="fn-note">🚨 販売停止にした事故で、どの車か分からない記録が '+un+'件あります（バッジの無い車のものが含まれている可能性・未確認）。</div>';}
     // 1台ずつ（ブランド別 → クラス別）
     ["BUDDICA","HDM"].forEach(b=>{const l=list.filter(v=>normBrand(v.brand)===b); if(!l.length)return; const a=l.filter(act).length;
       h+='<div class="fn-bh" style="background:'+BRC[b]+'">'+BRL[b]+' <small>計 '+l.length+'台（稼働 '+a+' ／ 未稼働 '+(l.length-a)+'）・維持コスト/月 '+yen(l.reduce((s,v)=>s+monthlyOf(v),0))+'</small></div>';
