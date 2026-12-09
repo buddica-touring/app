@@ -912,6 +912,7 @@ window.saPay=function(resv,amount,cust){
   if(!resv){alert("予約情報が取得できませんでした");return;}
   var amt=Number(amount)||0;
   var method="カード", step=1, busy=false;
+  window._prcv=""; /* ★2026-12-09 前の予約の番号を引き継がない（入力欄に戻す機能を足したため） */
   var ov=document.createElement("div");
   ov.style.cssText="position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px";
   function close(){if(busy)return;document.body.removeChild(ov);}
@@ -921,8 +922,8 @@ window.saPay=function(resv,amount,cust){
     var body= step===1
       ? '<div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">支払方法</div>'
         +'<div style="display:flex;gap:8px;margin-bottom:12px" id="pm">'+mbtn("カード")+mbtn("現金")+'</div>'
-        +'<div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Squareレシート番号 <span style="font-weight:500;color:#94a3b8">（任意・空でOK）</span></div>'
-        +'<input id="prc" placeholder="例）tU7a" style="width:100%;padding:9px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:14px;margin-bottom:14px;box-sizing:border-box">'
+        +'<div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">Squareレシート番号 <span style="font-weight:700;color:'+(amt>0?'#b91c1c':'#94a3b8')+'">'+(amt>0?'（必須）':'（金額0は不要）')+'</span></div>'
+        +'<input id="prc" value="'+esc2(window._prcv||"")+'" placeholder="例）tU7a" style="width:100%;padding:9px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:14px;margin-bottom:14px;box-sizing:border-box">'
         +'<div style="display:flex;gap:8px"><button id="pcancel" style="flex:1;padding:11px 0;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-weight:800;font-size:14px;color:#475569">キャンセル</button>'
         +'<button id="pnext" style="flex:1.4;padding:11px 0;border-radius:10px;border:none;background:#2563eb;font-weight:800;font-size:14px;color:#fff">次へ</button></div>'
       : '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;margin-bottom:14px;text-align:center"><div style="font-size:15px;font-weight:900;color:#92400e;margin-bottom:4px">決済は完了しましたか？</div><div style="font-size:12px;color:#78716c">'+esc2(method)+'で ¥'+amt.toLocaleString()+' を受領済み<br>入金済みにして会計（予約外売上）に計上します</div></div>'
@@ -937,7 +938,7 @@ window.saPay=function(resv,amount,cust){
     ov.onclick=function(e){if(e.target===ov)close();};
     var pm=ov.querySelector("#pm"); if(pm){pm.querySelectorAll("button").forEach(function(b){b.onclick=function(){method=b.getAttribute("data-m");draw();};});}
     var c=ov.querySelector("#pcancel"); if(c)c.onclick=close;
-    var n=ov.querySelector("#pnext"); if(n)n.onclick=function(){window._prcv=(ov.querySelector("#prc")||{}).value||"";step=2;draw();};
+    var n=ov.querySelector("#pnext"); if(n)n.onclick=function(){var rv=String((ov.querySelector("#prc")||{}).value||"").trim();if(amt>0&&!rv){alert("Squareレシート番号を入力してください（現金もSquareで発行したレシートの番号です）");return;}window._prcv=rv;step=2;draw();};
     var bk=ov.querySelector("#pback"); if(bk)bk.onclick=function(){step=1;draw();};
     var d=ov.querySelector("#pdo"); if(d)d.onclick=run;
   }
@@ -947,7 +948,7 @@ window.saPay=function(resv,amount,cust){
       body:JSON.stringify({p_resv:resv,p_receipt:window._prcv||null,p_method:method,p_token:TOKEN})})
       .then(function(r){return r.json();})
       .then(function(d){
-        if(!d||d.ok===false){busy=false;alert("完了できませんでした（"+((d&&d.error)||"エラー")+"）");draw();return;}
+        if(!d||d.ok===false){busy=false;alert(d&&d.error==="receipt_required"?"Squareレシート番号を入力してください（現金もSquareで発行したレシートの番号です）":"完了できませんでした（"+((d&&d.error)||"エラー")+"）");step=1;draw();return;}
         try{document.body.removeChild(ov);}catch(e){}
         if(window.saCelebrate)saCelebrate();
         setTimeout(load,700);

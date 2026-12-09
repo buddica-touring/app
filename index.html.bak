@@ -4830,10 +4830,11 @@ function PayCompleteModal({r,onClose,onDone}){
   var run=async function(){
     if(busy)return; setBusy(true);
     try{
-      var res=await sb.rpc("bt_complete_onsite_payment",{p_resv:r.id,p_receipt:receipt||null,p_method:method,p_actor:actor});
-      var d=res&&res.data; 
+      var res=await sb.rpc("bt_complete_onsite_payment",{p_resv:r.id,p_receipt:(receipt||"").trim()||null,p_method:method,p_actor:actor});
+      var d=res&&res.data;
       if(res&&res.error){throw res.error;}
-      if(d&&d.ok===false){alert("完了できませんでした（"+(d.error||"error")+"）");setBusy(false);return;}
+      /* ★2026-12-09 レシート番号必須（現金も。金額0は不要）。DB側でも空は拒否する */
+      if(d&&d.ok===false){alert(d.error==="receipt_required"?"Squareレシート番号を入力してください（現金もSquareで発行したレシートの番号です）":"完了できませんでした（"+(d.error||"error")+"）");setBusy(false);return;}
       onDone&&onDone();
     }catch(e){alert("通信エラー。もう一度お試しください");setBusy(false);}
   };
@@ -4853,11 +4854,11 @@ function PayCompleteModal({r,onClose,onDone}){
           <div style={{display:"flex",gap:8,marginBottom:12}}>
             {["カード","現金"].map(function(m){return <button key={m} onClick={function(){setMethod(m);}} style={{flex:1,padding:"9px 0",borderRadius:9,border:method===m?"2px solid #2563eb":"1px solid #cbd5e1",background:method===m?"#eff6ff":"#fff",fontWeight:800,fontSize:14,color:method===m?"#1d4ed8":"#475569",cursor:"pointer"}}>{m==="カード"?"💳 カード":"💵 現金"}</button>;})}
           </div>
-          <div style={{fontSize:12,fontWeight:700,color:"#334155",marginBottom:4}}>Squareレシート番号 <span style={{fontWeight:500,color:"#94a3b8"}}>（任意・空でOK）</span></div>
+          <div style={{fontSize:12,fontWeight:700,color:"#334155",marginBottom:4}}>Squareレシート番号 <span style={{fontWeight:700,color:amt>0?"#b91c1c":"#94a3b8"}}>{amt>0?"（必須）":"（金額0は不要）"}</span></div>
           <input value={receipt} onChange={function(e){setReceipt(e.target.value);}} placeholder="例）tU7a" style={{width:"100%",padding:"9px 10px",borderRadius:9,border:"1px solid #cbd5e1",fontSize:14,marginBottom:14,boxSizing:"border-box"}}/>
           <div style={{display:"flex",gap:8}}>
             <button onClick={onClose} style={{flex:1,padding:"11px 0",borderRadius:10,border:"1px solid #cbd5e1",background:"#fff",fontWeight:800,fontSize:14,color:"#475569",cursor:"pointer"}}>キャンセル</button>
-            <button onClick={function(){setConfirm(true);}} style={{flex:1.4,padding:"11px 0",borderRadius:10,border:"none",background:"#2563eb",fontWeight:800,fontSize:14,color:"#fff",cursor:"pointer"}}>次へ</button>
+            <button disabled={amt>0&&!receipt.trim()} onClick={function(){setConfirm(true);}} style={{flex:1.4,padding:"11px 0",borderRadius:10,border:"none",background:(amt>0&&!receipt.trim())?"#94a3b8":"#2563eb",fontWeight:800,fontSize:14,color:"#fff",cursor:(amt>0&&!receipt.trim())?"default":"pointer"}}>次へ</button>
           </div>
         </React.Fragment>:<React.Fragment>
           <div style={{background:"#fffbeb",border:"1px solid #fde68a",borderRadius:10,padding:"12px 14px",marginBottom:14,textAlign:"center"}}>
@@ -25306,7 +25307,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.628-BT";
+const APP_VERSION="v1.0.629-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
