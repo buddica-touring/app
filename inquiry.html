@@ -391,6 +391,7 @@ const { createClient } = supabase;
 const SB_URL = 'https://ggqugvyskyiblxiycpci.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18';
 const GAS_URL = 'PASTE_BT_INQUIRY_WEBAPP_URL_HERE'; // ★GAS(gas_inquiry_bt.gs)をWebAppデプロイしたURLに差替
+const GAS_OK = /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GAS_URL); // 2026-12-09: 仮文字のままなら未接続＝送信・AI分析を呼ばない
 const sb = createClient(SB_URL, SB_KEY);
 
 // ===== HOOKS =====
@@ -428,7 +429,7 @@ const stCfg = s => {
 // ★ Claude API経由の問い合わせ分析（GAS proxy）
 // GAS doPost: action='ai_analyze' → analyzeInquiry_() → Claude 3.5 Haiku
 const analyzeWithClaude = async (inq) => {
-  if (!inq?.inquiry_content || GAS_URL === 'YOUR_GAS_WEBAPP_URL_HERE') return null;
+  if (!inq?.inquiry_content || !GAS_OK) return null;
   try {
     const res = await fetch(GAS_URL, {
       method:  'POST',
@@ -799,7 +800,7 @@ function InquiryDetail({inq, onReplyOk, onRefresh, onBack, isMobile, staff}) {
       alert('返信内容を入力してください'); return;
     }
     if (!inq.email) { alert('送信先メールアドレスがありません'); return; }
-    if (GAS_URL==='YOUR_GAS_WEBAPP_URL_HERE') alert('GAS_URLが未設定です。\nSupabaseへの保存のみ行います。');
+    if (!GAS_OK) { setMsgState({type:'err',txt:'❌ メール送信の接続が未設定のため送れません。対応済みにはしていません'}); return; }
     setSending(true); setMsgState(null);
 
     // 学習データの決定
@@ -816,18 +817,17 @@ function InquiryDetail({inq, onReplyOk, onRefresh, onBack, isMobile, staff}) {
     })();
 
     try {
-      if (GAS_URL!=='YOUR_GAS_WEBAPP_URL_HERE') {
-        await fetch(GAS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/json'},
+      // 2026-12-09: no-cors だと送信失敗が読めず必ず「送信しました」になっていた → 結果を読み、失敗なら止める（対応済みにしない）
+      let _sr = null;
+      try {
+        const _res = await fetch(GAS_URL,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain'},
           body:JSON.stringify({action:'send_reply',to:inq.email,subject:'Re: お問い合わせについて【BUDDICA TOURISM 高松空港店】',body:replyTxt,inquiry_id:inq.id})});
-      }
-      await sb.from('bt_inquiries').update({
-        status:'replied', reply_content:replyTxt,
-        correct_answer: aiVerdict==='wrong' ? correctAnswer : null,
-        replied_at:new Date().toISOString(), auto_draft:autoDraftRef.current,
-        was_edited:wasEdited, match_score:matchScore,
-        intent_label:knCands.find(c=>c.id===pickedId)?.category||null,
-        edit_reason: aiVerdict==='wrong' ? (editReason||'other') : null,
-      }).eq('id',inq.id);
+        _sr = await _res.json();
+      } catch(_e) { throw new Error('送信結果を確認できませんでした。Gmail の送信済みを確認してから、もう一度送ってください'); }
+      if (!_sr || !_sr.success) throw new Error('メールを送れませんでした（' + ((_sr && _sr.error) || '原因不明') + '）。対応済みにはしていません');
+      // bt_inquiries の既存列だけ保存（replied_at/auto_draft/match_score 等は列が無く、以前は更新ごと失敗していた）
+      const _up = await sb.from('bt_inquiries').update({ status:'replied', reply_content:replyTxt, was_edited:wasEdited }).eq('id',inq.id);
+      if (_up.error) throw new Error('メールは送信しましたが、画面の保存に失敗しました（' + _up.error.message + '）。二重に送らないでください');
       // 担当者記録（カラム存在時のみ、エラーは無視）
       if (staff || assignedTo) {
         sb.from('bt_inquiries').update({assigned_to: staff||assignedTo, locked_at:null}).eq('id',inq.id).then(()=>{},()=>{});
@@ -1420,7 +1420,7 @@ function InboxView({staff}) {
     setTimeout(fetchInqs, 1000);
   };
   const syncEmails = async () => {
-    if (GAS_URL==='YOUR_GAS_WEBAPP_URL_HERE') { alert('GAS URLが未設定のため同期できません'); return; }
+    if (!GAS_OK) { alert('GAS URLが未設定のため同期できません'); return; }
     setSyncing(true);
     try {
       await fetch(GAS_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sync_emails'})});
