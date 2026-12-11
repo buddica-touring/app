@@ -610,6 +610,8 @@ const DB = {
     if(prev._changed&&Object.keys(prev._changed).length)m._changed={...(m._changed||{}),...prev._changed};
     // ★2026-08-19 洗車「翌日対応」フラグ(=当日貸出洗車への切替)を再生成でも維持（人が押した設定=手入力扱い）
     if(prev._nextDayWash){m._nextDayWash=true;m._nextDayWashAt=prev._nextDayWashAt||"";}
+    // ★2026-12-11 洗車「事洗(事前洗車)」フラグ(人が押した設定)も再生成で維持
+    if(prev._changed&&prev._changed._preWash){m._changed={...(m._changed||{}),_preWash:true,_preWashAt:prev._changed._preWashAt||""};}
     if(prev.manual)m.manual=true;
     if(prev.done)m.done=true;
     /* ★2026-10-17 再生成は約款(お客様署名)と補償をDBの現在値から引き継ぐ。端末内の古い予約データで 署名→未同意・フル→免責 に書き戻していた(HDMT2610157079) */
@@ -18378,6 +18380,12 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
       const{data,error}=await sb.from("bt_tasks").select("*").eq("date",prev).in("内容",["洗車","返却後洗車"]).neq("deleted",true);
       if(error||!data){setNextDayWashOverlay([]);return;}
       const ov=data.map(DB._fromDbTask).filter(t=>t._nextDayWash).map(t=>({...t,_nextDayWashShown:true,_srcDate:prev}));
+      /* ★2026-12-11 事洗(事前洗車): 翌日(date+1)の洗車で _changed._preWash=true のものを、表示上だけ当日(date)に出す。DB・日付は不変。 */
+      try{
+        const nxt=dOff(date,1);
+        const r2=await sb.from("bt_tasks").select("*").eq("date",nxt).eq("内容","洗車").neq("deleted",true);
+        if(!r2.error&&r2.data){r2.data.map(DB._fromDbTask).filter(t=>t._changed&&t._changed._preWash&&!t._nextDayWash).forEach(t=>ov.push({...t,_preWashShown:true,_srcDate:nxt}));}
+      }catch(e2){}
       setNextDayWashOverlay(ov);
     }catch(e){setNextDayWashOverlay([]);}
   },[]);
@@ -18455,7 +18463,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
     selfUpdatedIds.current.set(id,Date.now());
     /* ★2026-08-19 翌日対応洗車オーバーレイ(_nextDayWashShown)は tasks state に存在せず実体は前日(_srcDate)。
        overlay stateを更新して即時反映し、DBは実日付(_srcDate)へ書く(selDateへ書くと別日に重複行が出来る)。 */
-    if(t._nextDayWashShown){
+    if(t._nextDayWashShown||t._preWashShown){
       const _saveDate=t._srcDate||dOff(selDate,-1);
       let prev=null;
       setNextDayWashOverlay(ov=>ov.map(x=>{if(x._id===id){prev=x;return t;}return x;}));
@@ -18515,6 +18523,22 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
       setTasks(ts=>{const next=ts.map(x=>x._id===t._id?nt:x);DB._lsSave(next,selDate);return next;});
     }
     try{await DB.updateWashNextDay(nt,realDate);}catch(e){console.error("[toggleNextDayWash]",e);}
+    selfUpdatedIds.current.set(t._id,Date.now());
+    setTimeout(()=>{if(loadNextDayWashOverlay)loadNextDayWashOverlay(selDate);},300);
+  };
+  /* ★2026-12-11 洗車「事洗(事前洗車)」トグル: 翌日の洗車を前日に先行して行う。_changed._preWash を立て/外すだけ(その洗車1件のchanged_jsonのみ部分更新・日付不動)。
+     ON→前日(=この日-1)の洗車画面に「事洗」として出る。OFF→元の日に戻る。前日側(オーバーレイ)から押した時の実日付は _srcDate。 */
+  const togglePreWash=async(t)=>{
+    if(!t||t.type!=="洗車")return;
+    const turningOn=!(t._changed&&t._changed._preWash);
+    if(!window.confirm(turningOn?"この洗車を前日に先行して行う（事洗）に切り替えますか？\n（この日はグレー表示になり、前日の洗車に表示されます）":"この洗車を元の日に戻しますか？"))return;
+    const realDate=t._preWashShown?(t._srcDate||dOff(selDate,1)):selDate;
+    const ch={...(t._changed||{})};if(turningOn){ch._preWash=true;ch._preWashAt=new Date().toISOString();}else{delete ch._preWash;delete ch._preWashAt;}
+    const nt={...t,_changed:ch};delete nt._preWashShown;delete nt._srcDate;
+    selfUpdatedIds.current.set(t._id,Date.now());
+    if(t._preWashShown){setNextDayWashOverlay(ov=>ov.filter(x=>x._id!==t._id));}
+    else{setTasks(ts=>{const next=ts.map(x=>x._id===t._id?nt:x);DB._lsSave(next,selDate);return next;});}
+    try{await DB.updateWashNextDay(nt,realDate);}catch(e){console.error("[togglePreWash]",e);}
     selfUpdatedIds.current.set(t._id,Date.now());
     setTimeout(()=>{if(loadNextDayWashOverlay)loadNextDayWashOverlay(selDate);},300);
   };
@@ -19047,8 +19071,8 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
           {/* ★ バス便別乗車人数 / 便名未登録アラート は廃止（バス運用なし） */}
           {/* 時系列スケジュール */}
           {(()=>{
-            const timedWash=sortedTasks.filter(t=>t.type==="洗車"&&t.time&&!((t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWash&&!t._nextDayWashShown));
-            const untimedWash=sortedTasks.filter(t=>t.type==="洗車"&&!t.time&&!((t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWash&&!t._nextDayWashShown));
+            const timedWash=sortedTasks.filter(t=>t.type==="洗車"&&t.time&&!((t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWash&&!t._nextDayWashShown)&&!(t._changed&&t._changed._preWash&&!t._preWashShown));
+            const untimedWash=sortedTasks.filter(t=>t.type==="洗車"&&!t.time&&!((t.type==="洗車"||t.type==="返却後洗車")&&t._nextDayWash&&!t._nextDayWashShown)&&!(t._changed&&t._changed._preWash&&!t._preWashShown));
             const allSchedule=[...sortedTasks.filter(t=>t.type!=="洗車"&&t.type!=="CXL"&&!(t.type==="返却後洗車"&&t._nextDayWash&&!t._nextDayWashShown)),...timedWash].sort((a,b)=>{const ta=a.timeChange||a._ssTime||a.time||"99:99";const tb=b.timeChange||b._ssTime||b.time||"99:99";return ta.localeCompare(tb);});
             const washList=untimedWash;
             const timeGroups={};
@@ -19865,14 +19889,21 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
           const hasOpts=!!(t.opts&&(t.opts.b||t.opts.c||t.opts.j||t.opts.usb));
           const nextDep=getNextDayDeparture(t);
           const vn=t.assignedVehicle?vehicles.find(v=>v.code===t.assignedVehicle):null;
-          const _wGray=t._nextDayWash&&!t._nextDayWashShown; /* 当日行に_nextDayWash=true(前日の実在タスク)=前日は行わない */
-          const _wToday=!!t._nextDayWashShown; /* 当日に表示されているオーバーレイ=当日貸出洗車 */
+          /* ★2026-12-11 事洗(事前洗車): 翌日の洗車を前日に先行。_pwOn=事洗に切替済み(実日付側=グレー／前日側=事洗として表示)。ボタンは「前日に車が貸出中でない」洗車だけ */
+          const _pwOn=!!(t._changed&&t._changed._preWash);const _pwShown=!!t._preWashShown;const _pwGray=_pwOn&&!_pwShown;
+          const _pwD=dOff(_pwShown?(t._srcDate||dOff(selDate,1)):selDate,-1);
+          const _pwNow=new Date();const _pwToday=_pwNow.getFullYear()+"-"+String(_pwNow.getMonth()+1).padStart(2,"0")+"-"+String(_pwNow.getDate()).padStart(2,"0");
+          const _pwCanBtn=t.type==="洗車"&&!t._nextDayWash&&!t._nextDayWashShown&&(_pwOn||(t.assignedVehicle&&_pwD>=_pwToday&&!t.done&&!reservations.some(r=>r.status!=="cancelled"&&fleet[r.id]===t.assignedVehicle&&norm(r.lendDate)<=_pwD&&norm(r.returnDate)>=_pwD)));
+          const _wGray=(t._nextDayWash&&!t._nextDayWashShown)||_pwGray; /* 当日行に_nextDayWash=true(前日の実在タスク)=前日は行わない */
+          const _wToday=!!t._nextDayWashShown||_pwShown; /* 当日に表示されているオーバーレイ */
           const _isRw=t.type==="返却後洗車";
           return <div key={t._id} style={{padding:isMob?"8px 10px":"6px 10px",borderBottom:"1px solid #f1f5f9",opacity:t.done?0.5:(_wGray?0.55:1),background:_wToday?"#eff6ff":undefined}}>
             <div style={{display:"flex",alignItems:"center",gap:6,fontSize:isMob?13:11}}>
               <span style={{cursor:"pointer",fontSize:isMob?16:13,flexShrink:0}} onClick={async()=>{if(typeof _btPayGate!=="undefined"&&!(await _btPayGate(t,(typeof sb!=="undefined"?sb:null))))return;if(typeof _btOdoGate!=="undefined"&&!(await _btOdoGate(t,(typeof sb!=="undefined"?sb:null),(typeof vehicles!=="undefined"?vehicles:null))))return;const u=mark({...t,done:!t.done},"done");upd(t._id,u);}}>{t.done?"✅":"⬜"}</span>
-              {_wToday&&<span title="翌日対応に切り替えた洗車" style={{fontSize:isMob?9:8,fontWeight:800,color:"#fff",background:"#2563eb",borderRadius:4,padding:"1px 5px",flexShrink:0}}>{_isRw?"🚿返洗(翌日)":"🚿当洗"}</span>}
-              {_wGray&&<span title={_isRw?"翌日に切り替え済み・当日は行いません":"翌日（貸出当日）に切り替え済み・当日は行いません"} style={{fontSize:isMob?9:8,fontWeight:800,color:"#fff",background:"#94a3b8",borderRadius:4,padding:"1px 5px",flexShrink:0}}>→翌日対応</span>}
+              {t._nextDayWashShown&&<span title="翌日対応に切り替えた洗車" style={{fontSize:isMob?9:8,fontWeight:800,color:"#fff",background:"#2563eb",borderRadius:4,padding:"1px 5px",flexShrink:0}}>{_isRw?"🚿返洗(翌日)":"🚿当洗"}</span>}
+              {t._nextDayWash&&!t._nextDayWashShown&&<span title={_isRw?"翌日に切り替え済み・当日は行いません":"翌日（貸出当日）に切り替え済み・当日は行いません"} style={{fontSize:isMob?9:8,fontWeight:800,color:"#fff",background:"#94a3b8",borderRadius:4,padding:"1px 5px",flexShrink:0}}>→翌日対応</span>}
+              {_pwShown&&<span title="翌日の洗車を先行して行う（事前洗車）" style={{fontSize:isMob?9:8,fontWeight:800,color:"#fff",background:"#0d9488",borderRadius:4,padding:"1px 5px",flexShrink:0}}>🧼事洗</span>}
+              {_pwGray&&<span title="前日に先行して洗う（事洗）に切り替え済み・この日は行いません" style={{fontSize:isMob?9:8,fontWeight:800,color:"#fff",background:"#94a3b8",borderRadius:4,padding:"1px 5px",flexShrink:0}}>→事洗済</span>}
               <span style={{fontWeight:700,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.name||""}</span>
               {t.time&&<span style={{fontSize:isMob?11:10,fontWeight:800,color:"#1e293b",fontFamily:"monospace",background:"#f1f5f9",padding:"1px 6px",borderRadius:4,flexShrink:0}}>{t.time}</span>}
               {vn&&<span style={{color:"#059669",fontSize:isMob?10:9,fontWeight:600,flexShrink:0}}>🚗{vn.name}</span>}
@@ -19892,7 +19923,8 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
               {nextDep&&<span style={{color:"#ea580c",fontWeight:700}}>翌日出発 {nextDep}</span>}
               {t.memo&&<span style={{color:"#475569",fontWeight:600,background:"#fefce8",padding:"1px 4px",borderRadius:3}}>{t.memo}</span>}
               <span style={{flex:1}}></span>
-              <button onClick={()=>toggleNextDayWash(t)} title={t._nextDayWash?(_isRw?"当日対応に戻す":"前日対応に戻す"):(_isRw?"翌日対応に切り替え":"翌日（貸出当日）対応に切り替え＝当日貸出洗車")} style={{fontSize:isMob?10:9,fontWeight:700,padding:"2px 8px",borderRadius:5,background:t._nextDayWash?"#dbeafe":"#f1f5f9",color:t._nextDayWash?"#1d4ed8":"#475569",border:"1px solid "+(t._nextDayWash?"#93c5fd":"#cbd5e1"),cursor:"pointer",flexShrink:0}}>{t._nextDayWash?(_isRw?"当日に戻す":"前日に戻す"):"翌日対応"}</button>
+              {!_pwOn&&<button onClick={()=>toggleNextDayWash(t)} title={t._nextDayWash?(_isRw?"当日対応に戻す":"前日対応に戻す"):(_isRw?"翌日対応に切り替え":"翌日（貸出当日）対応に切り替え＝当日貸出洗車")} style={{fontSize:isMob?10:9,fontWeight:700,padding:"2px 8px",borderRadius:5,background:t._nextDayWash?"#dbeafe":"#f1f5f9",color:t._nextDayWash?"#1d4ed8":"#475569",border:"1px solid "+(t._nextDayWash?"#93c5fd":"#cbd5e1"),cursor:"pointer",flexShrink:0}}>{t._nextDayWash?(_isRw?"当日に戻す":"前日に戻す"):"翌日対応"}</button>}
+              {_pwCanBtn&&<button onClick={()=>togglePreWash(t)} title={_pwOn?"事洗をやめて元の日に戻す":"翌日分の洗車を前日に先行して行う（事前洗車）"} style={{fontSize:isMob?9:8,fontWeight:700,padding:"2px 6px",borderRadius:5,background:_pwOn?"#ccfbf1":"#f1f5f9",color:_pwOn?"#0f766e":"#475569",border:"1px solid "+(_pwOn?"#5eead4":"#cbd5e1"),cursor:"pointer",flexShrink:0}}>{_pwOn?"事洗を戻す":"事洗"}</button>}
               {(t.manual||String(t._id||"").indexOf("wash_manual_")===0)&&<button onClick={()=>deleteWashTask(t._id)} style={{background:"#fef2f2",border:"1px solid #fecaca",borderRadius:4,fontSize:isMob?10:9,color:"#dc2626",fontWeight:700,padding:"2px 8px",cursor:"pointer",flexShrink:0}}>削除</button>}
             </div>
           </div>;
@@ -25307,7 +25339,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.629-BT";
+const APP_VERSION="v1.0.630-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
