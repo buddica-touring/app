@@ -4253,6 +4253,12 @@ const V_COLORS=(()=>{const c={};const cm={AA:"#facc15",A:"#dc2626",B:"#2563eb",C
 INIT_VEHICLES.forEach(v=>{c[v.code]=cm[v.type]||"#6b7280";});return c;})();
 
 function toLD(dt){return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");}
+/* ★2026-12-12 nosh「旧価格と新価格の対象者を見分けるバッジ」：補償料の値上げ（HDM公式 12/12〜 免責1,650・フル2,000）前に受けた予約に「旧料金」。
+   HDM公式（ota=HANDYMAN）＝12/12 0時(JST)より前の予約。OTA・BUDDICA（ota空欄）＝値段をまだ変えていないので、ota の日付が null の間は全部旧料金。切り替えたら ota に切替日時を入れる。 */
+const INS_CUT={official:"2026-12-11T15:00:00Z",ota:null,from:"2026-12-12"};
+const INS_OFFICIAL=["HANDYMAN"];
+function insOldOf(t){try{if(!t)return false;var r=(t.createdAt!==undefined&&(t.lendDate||t.returnDate))?t:((DB._resIdx||{})[t.reservationId||t.id]);if(!r)return false;var rd=String(r.returnDate||r.lendDate||"").slice(0,10);if(rd&&rd<INS_CUT.from)return false;var off=INS_OFFICIAL.indexOf(r.ota)>=0;var cut=off?INS_CUT.official:INS_CUT.ota;if(!cut)return true;var c=r.createdAt?new Date(r.createdAt):null;return !!(c&&!isNaN(c)&&c<new Date(cut));}catch(e){return false;}}
+function insOldTag(t){return insOldOf(t)?<span title="補償料の値上げ前に受けた予約（補償の追加・変更は旧料金）" style={{marginLeft:3,fontSize:8,fontWeight:800,padding:"1px 4px",borderRadius:3,background:"#e0e7ff",color:"#3730a3",whiteSpace:"nowrap"}}>旧料金</span>:null;}
 function fmtD(d){if(!d)return"";const s=String(d);const dt=new Date(s.length===10?s+"T00:00:00":s);if(isNaN(dt))return d;const w=["日","月","火","水","木","金","土"];return`${dt.getMonth()+1}/${dt.getDate()}(${w[dt.getDay()]})`;}
 function fmtFull(d){if(!d)return"";const s=String(d);const dt=new Date(s.length===10?s+"T00:00:00":s);if(isNaN(dt))return d;const w=["日","月","火","水","木","金","土"];return`${dt.getFullYear()}年${dt.getMonth()+1}月${dt.getDate()}日(${w[dt.getDay()]})`;}
 function dOff(b,n){const d=new Date(b+"T00:00:00");d.setDate(d.getDate()+n);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
@@ -19000,7 +19006,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
               <span style={{fontWeight:700,color:"#64748b"}}>担当</span><span>{t.assignee||"-"}</span>
               {srcRes&&<>
                 <span style={{fontWeight:700,color:"#64748b"}}>OTA</span><span>{otaAbbr(srcRes.ota,resBrand(srcRes))}</span>
-                <span style={{fontWeight:700,color:"#64748b"}}>補償</span><span>{srcRes.insurance||"-"}</span>
+                <span style={{fontWeight:700,color:"#64748b"}}>補償</span><span>{srcRes.insurance||"-"}{insOldTag(srcRes)}</span>
                 <span style={{fontWeight:700,color:"#64748b"}}>TEL</span><span>{srcRes.tel||srcRes.phone||"-"}</span>
                 <span style={{fontWeight:700,color:"#64748b"}}>MAIL</span><span style={{fontSize:10,wordBreak:"break-all"}}>{srcRes.email||"-"}</span>
                 <span style={{fontWeight:700,color:"#64748b"}}>貸出日</span><span>{srcRes.lendDate||"-"}</span>
@@ -20342,7 +20348,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
               {(()=>{/* ★2026-10-13 現場要望: 洗車行のNo.を翌日の貸出時間で色分け(〜12時=赤/12〜15時=黄/15時〜=緑)＝午前出発の車から優先洗車。表示のみ・DB書込なし。時刻は予約(del_time||lend_time)から導出 */const _lt=isWash&&srcRes?String(srcRes.delTime||srcRes.lendTime||"").trim():"";const _m=_lt.match(/^(\d{1,2})[:：]?(\d{2})?/);const _h=_m?(+_m[1])+((+(_m[2]||0))/60):null;const _wc=_h==null?null:_h<12?{bg:"#fecaca",fg:"#991b1b"}:_h<15?{bg:"#fef08a",fg:"#854d0e"}:{bg:"#bbf7d0",fg:"#166534"};return <td title={_wc?("翌日貸出 "+_lt):undefined} style={{...cellR(10),fontFamily:"monospace",fontWeight:700,color:_wc?_wc.fg:(t.plateNo?"#2563eb":"#ccc"),...(_wc?{background:_wc.bg}:{})}}>{t.plateNo||"-"}</td>;})()}
               <td style={{...cellR(6),textAlign:"center"}}>{t.people||""}</td>
               {["b","c","j","usb"].map((k,ki)=><td key={k} style={{...cellR(11+ki),textAlign:"center",fontWeight:700,color:+(liveOpts[k]||0)>0?"#2563eb":"#ddd"}}>{(isLend||isWash||t.type==="貸出"||t.type==="来店"||t.type==="PUB来店")?(+(liveOpts[k]||0)||"-"):""}</td>)}
-              <td style={{...cellR(15),fontWeight:600,color:t.insurance==="フル"?"#b45309":"#64748b"}}>{t.insurance||"-"}</td>
+              <td style={{...cellR(15),fontWeight:600,color:t.insurance==="フル"?"#b45309":"#64748b"}}>{t.insurance||"-"}{insOldTag(t)}</td>
               <td style={{...cellR(16),color:"#475569",minWidth:80}} onClick={e=>e.stopPropagation()}>
                 <input key={t._id+"m"+(t.memo||"")} defaultValue={t.memo||""} onBlur={e=>{const v=e.target.value;if(v!==(t.memo||""))upd(t._id,mark({...t,memo:v},"memo"));}} onKeyDown={e=>{if(e.key==="Enter")e.target.blur();if(e.key==="Escape"){e.target.value=t.memo||"";e.target.blur();}}} placeholder="メモ入力..." style={{border:"none",background:"transparent",fontSize:9,width:"100%",padding:0,color:t.memo?"#475569":"#94a3b8",cursor:"text",outline:"none"}}/>
               </td>
@@ -22407,7 +22413,7 @@ function DataTable({data,fleet,vehicles,sheetPlaces,onUpdatePlaces,onOpenReserva
               <td style={{...cellR(14),textAlign:"center",fontWeight:700,color:+(r.optC||0)>0?"#2563eb":"#ddd"}}>{+(r.optC||0)||"-"}</td>
               <td style={{...cellR(15),textAlign:"center",fontWeight:700,color:+(r.optJ||0)>0?"#2563eb":"#ddd"}}>{+(r.optJ||0)||"-"}</td>
               <td style={{...cellR(16),textAlign:"center",fontWeight:700,color:+(r.optUSB||0)>0?"#2563eb":"#ddd"}}>{+(r.optUSB||0)||"-"}</td>
-              <td style={{...cellR(17),fontWeight:600,color:r.insurance==="フル"?"#b45309":"#64748b"}}>{r.insurance||"-"}</td>
+              <td style={{...cellR(17),fontWeight:600,color:r.insurance==="フル"?"#b45309":"#64748b"}}>{r.insurance||"-"}{insOldTag(r)}</td>
               <td style={{...cellR(18),textAlign:"center"}}>{(()=>{if(r.ota!=="J")return <span style={{color:"#e2e8f0"}}>-</span>;const njp=nhaJpMap[r.id];if(njp){const isPaid=njp.status==="paid";const amt=Number(njp.amount)||0;return <span style={{fontSize:8,fontWeight:800,color:isPaid?"#059669":"#dc2626"}}>{amt?amt.toLocaleString()+"/":""}{isPaid?"済":"未収"}</span>;}return <span style={{fontSize:8,fontWeight:800,color:"#94a3b8"}}>-</span>;})()}</td>
               {/* DEL場所/COL場所 と 送迎(行/帰) の 4列分離。データソースは del_place/col_place 共有、visit_type/return_type で振り分け。
                   データタブ=予約マスター、OPシート=派生ビュー の設計思想に沿って識別を明確化。 */}
@@ -24389,7 +24395,7 @@ function App(){
                     <span style={{fontWeight:700,fontSize:12,whiteSpace:"nowrap",flexShrink:0,textDecoration:t.done?"line-through":"none",color:t.done?"#94a3b8":"#1e293b"}}>{t.name}</span>
                     {t.flight&&<a href={"https://www.google.com/search?q="+encodeURIComponent(t.flight+" フライト 運航状況")} target="_blank" rel="noopener" onClick={e=>e.stopPropagation()} title="Googleでフライト検索" style={{fontSize:10,color:"#2563eb",fontWeight:700,textDecoration:"underline"}}>✈{t.flight} 🔍</a>}
                     {legPlace(t.type,t.place)&&<a href={"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(legPlace(t.type,t.place))} target="_blank" rel="noopener" onClick={e=>e.stopPropagation()} title="Googleマップで開く" style={{color:"#2563eb",fontSize:8,textDecoration:"underline"}}>📍{legPlace(t.type,t.place)}</a>}
-                    {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&<InsBadge ins={t.insurance}/>}
+                    {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&<InsBadge ins={t.insurance}/>}{insOldTag(t)}
                     {shOn(t)&&!t.done&&<div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",gap:4,marginTop:4}} onClick={e=>e.stopPropagation()}><HsaShuttleBtns t={t} all={dbTasks}/></div>}
                     {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&t.opts&&(t.opts.b>0||t.opts.c>0||t.opts.j>0||t.opts.usb>0)&&<span style={{display:"inline-flex",gap:3,flexShrink:0,flexWrap:"wrap"}}>{t.opts.b>0&&<span style={{background:"#fef3c7",color:"#92400e",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>BS×{t.opts.b}</span>}{t.opts.c>0&&<span style={{background:"#dbeafe",color:"#1e40af",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>CS×{t.opts.c}</span>}{t.opts.j>0&&<span style={{background:"#e0e7ff",color:"#4338ca",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>JS×{t.opts.j}</span>}{t.opts.usb>0&&<span style={{background:"#dcfce7",color:"#166534",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>🔌×{t.opts.usb}</span>}</span>}
                     {RESMEMO_TYPES.includes(t.type)&&t.reservationId&&<ResMemoBand memo={btResMemo((data||[]).find(x=>x.id===t.reservationId))}/>}<LendNoticeBand t={t}/>
@@ -24541,7 +24547,7 @@ function App(){
                     <span style={{fontWeight:700,fontSize:12,whiteSpace:"nowrap",flexShrink:0,textDecoration:t.done?"line-through":"none",color:t.done?"#94a3b8":"#1e293b"}}>{t.name}</span>
                     {t.flight&&<a href={"https://www.google.com/search?q="+encodeURIComponent(t.flight+" フライト 運航状況")} target="_blank" rel="noopener" onClick={e=>e.stopPropagation()} title="Googleでフライト検索" style={{fontSize:10,color:"#2563eb",fontWeight:700,textDecoration:"underline"}}>✈{t.flight} 🔍</a>}
                     {legPlace(t.type,t.place)&&<a href={"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(legPlace(t.type,t.place))} target="_blank" rel="noopener" onClick={e=>e.stopPropagation()} title="Googleマップで開く" style={{color:"#2563eb",fontSize:8,textDecoration:"underline"}}>📍{legPlace(t.type,t.place)}</a>}
-                    {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&<InsBadge ins={t.insurance}/>}
+                    {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&<InsBadge ins={t.insurance}/>}{insOldTag(t)}
                     {shOn(t)&&!t.done&&<div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",gap:4,marginTop:4}} onClick={e=>e.stopPropagation()}><HsaShuttleBtns t={t} all={dbTasks}/></div>}
                     {["DEL","PU","PUB","来店","PUB来店","貸出","COL","BD","BDB","返却","返却待"].indexOf(t.type)>=0&&t.opts&&(t.opts.b>0||t.opts.c>0||t.opts.j>0||t.opts.usb>0)&&<span style={{display:"inline-flex",gap:3,flexShrink:0,flexWrap:"wrap"}}>{t.opts.b>0&&<span style={{background:"#fef3c7",color:"#92400e",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>BS×{t.opts.b}</span>}{t.opts.c>0&&<span style={{background:"#dbeafe",color:"#1e40af",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>CS×{t.opts.c}</span>}{t.opts.j>0&&<span style={{background:"#e0e7ff",color:"#4338ca",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>JS×{t.opts.j}</span>}{t.opts.usb>0&&<span style={{background:"#dcfce7",color:"#166534",padding:"1px 5px",borderRadius:4,fontWeight:800,fontSize:10}}>🔌×{t.opts.usb}</span>}</span>}
                     {RESMEMO_TYPES.includes(t.type)&&t.reservationId&&<ResMemoBand memo={btResMemo((data||[]).find(x=>x.id===t.reservationId))}/>}<LendNoticeBand t={t}/>
@@ -25361,7 +25367,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.634-BT";
+const APP_VERSION="v1.0.635-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
