@@ -7437,8 +7437,9 @@ function OdometerManager({vehicles}){
         // ★2026-12-11 洗車(出発)・返却タスクで入れたメーター値(予約の start_odo/end_odo)も「現在km・前回」に反映（表示だけ合成・DBへは書かない）
         const _jd=(at,fb)=>{if(at){const d=new Date(new Date(at).getTime()+9*3600*1000);if(!isNaN(d))return d.toISOString().slice(0,10);}return fb||"";};
         (odoAuto.data||[]).forEach(r=>{const st=String(r.status||"");if(/キャンセル|cancel/i.test(st))return;const vc=r.assigned_vehicle;if(!vc)return;if(!om[vc])om[vc]=[];
-          if(r.start_odo!=null&&Number(r.start_odo)>0)om[vc].push({vehicle_code:vc,type:"走行距離",completed_date:_jd(r.start_odo_at,r.start_date),odometer_km:Number(r.start_odo),notes:"貸出時（洗車）",_auto:true});
-          if(r.end_odo!=null&&Number(r.end_odo)>0)om[vc].push({vehicle_code:vc,type:"走行距離",completed_date:_jd(r.end_odo_at,r.end_date),odometer_km:Number(r.end_odo),notes:"返却時",_auto:true});});
+          const _cm=Number(((vehicles||[]).find(x=>x.code===vc)||{}).current_mileage)||0,_ok=k=>Number(k)>=_cm&&Number(k)-_cm<=5000; /* 入力ミス除け：車両の現在kmから 0〜+5000km だけ採用（同期トリガーと同じ） */
+          if(r.start_odo!=null&&Number(r.start_odo)>0&&_ok(r.start_odo))om[vc].push({vehicle_code:vc,type:"走行距離",completed_date:_jd(r.start_odo_at,r.start_date),odometer_km:Number(r.start_odo),notes:"貸出時（洗車）",_auto:true});
+          if(r.end_odo!=null&&Number(r.end_odo)>0&&_ok(r.end_odo))om[vc].push({vehicle_code:vc,type:"走行距離",completed_date:_jd(r.end_odo_at,r.end_date),odometer_km:Number(r.end_odo),notes:"返却時",_auto:true});});
         Object.keys(om).forEach(k=>om[k].sort((x,y)=>String(y.completed_date||"").localeCompare(String(x.completed_date||""))||(Number(y.odometer_km)-Number(x.odometer_km))));
         (oilRes.data||[]).forEach(r=>{if(!oil[r.vehicle_code])oil[r.vehicle_code]=[];oil[r.vehicle_code].push(r);});
         setOdoRecs(om);setOilRecs(oil);
@@ -25360,7 +25361,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.632-BT";
+const APP_VERSION="v1.0.633-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
