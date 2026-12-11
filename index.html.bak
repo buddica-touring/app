@@ -7425,14 +7425,21 @@ function OdometerManager({vehicles}){
     setLoading(true);
     try{
       if(sb){
-        const[odoRes,oilRes,twRes,rvRes]=await Promise.all([
+        const[odoRes,oilRes,twRes,rvRes,odoAuto]=await Promise.all([
           sb.from("bt_vehicle_maintenance").select("*").eq("type","走行距離").order("completed_date",{ascending:false}),
           sb.from("bt_vehicle_maintenance").select("*").eq("type","オイル交換").order("completed_date",{ascending:false}),
           sb.from("vehicle_twins").select("id,odometer").eq("store","takamatsu"),
-          sb.from("bt_reservations").select("id,name,assigned_vehicle,plate_no,start_date,end_date,start_odo,end_odo,driven_km,status").not("start_odo","is",null).order("start_date",{ascending:false})
+          sb.from("bt_reservations").select("id,name,assigned_vehicle,plate_no,start_date,end_date,start_odo,end_odo,driven_km,status").not("start_odo","is",null).order("start_date",{ascending:false}),
+          sb.from("bt_reservations").select("id,assigned_vehicle,start_date,end_date,start_odo,start_odo_at,end_odo,end_odo_at,status").or("start_odo.not.is.null,end_odo.not.is.null").order("start_date",{ascending:false}).limit(1000)
         ]);
         const om={},oil={};
         (odoRes.data||[]).forEach(r=>{if(!om[r.vehicle_code])om[r.vehicle_code]=[];om[r.vehicle_code].push(r);});
+        // ★2026-12-11 洗車(出発)・返却タスクで入れたメーター値(予約の start_odo/end_odo)も「現在km・前回」に反映（表示だけ合成・DBへは書かない）
+        const _jd=(at,fb)=>{if(at){const d=new Date(new Date(at).getTime()+9*3600*1000);if(!isNaN(d))return d.toISOString().slice(0,10);}return fb||"";};
+        (odoAuto.data||[]).forEach(r=>{const st=String(r.status||"");if(/キャンセル|cancel/i.test(st))return;const vc=r.assigned_vehicle;if(!vc)return;if(!om[vc])om[vc]=[];
+          if(r.start_odo!=null&&Number(r.start_odo)>0)om[vc].push({vehicle_code:vc,type:"走行距離",completed_date:_jd(r.start_odo_at,r.start_date),odometer_km:Number(r.start_odo),notes:"貸出時（洗車）",_auto:true});
+          if(r.end_odo!=null&&Number(r.end_odo)>0)om[vc].push({vehicle_code:vc,type:"走行距離",completed_date:_jd(r.end_odo_at,r.end_date),odometer_km:Number(r.end_odo),notes:"返却時",_auto:true});});
+        Object.keys(om).forEach(k=>om[k].sort((x,y)=>String(y.completed_date||"").localeCompare(String(x.completed_date||""))||(Number(y.odometer_km)-Number(x.odometer_km))));
         (oilRes.data||[]).forEach(r=>{if(!oil[r.vehicle_code])oil[r.vehicle_code]=[];oil[r.vehicle_code].push(r);});
         setOdoRecs(om);setOilRecs(oil);
         const tw={};(twRes.data||[]).forEach(t=>{if(t.odometer)tw[t.id]=t.odometer;});setTwins(tw);
@@ -25353,7 +25360,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.631-BT";
+const APP_VERSION="v1.0.632-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
