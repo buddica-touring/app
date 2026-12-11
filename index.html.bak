@@ -24346,7 +24346,7 @@ function App(){
                   dbTasks.forEach(t=>{
                     const a=t.assignee||"";
                     if(a&&byPerson[a]!==undefined){byPerson[a].push(t);}
-                    else if(a&&!duty.includes(a)){if(!byPerson[a])byPerson[a]=[];byPerson[a].push(t);}
+                    else if(a&&shiftList.some(function(_s){return _s.name===a&&offS.has(_s.symbol);})){unassigned.push(t);}/* ★2026-12-11 欠勤・休みの人の担当は画面上だけ未割当に（DBは書かない） */else if(a&&!duty.includes(a)){if(!byPerson[a])byPerson[a]=[];byPerson[a].push(t);}
                     else{unassigned.push(t);}
                   });
                   const sortT=(a,b)=>{if(a.done!==b.done)return a.done?1:-1;return(a.time||"99:99").localeCompare(b.time||"99:99");};
@@ -24409,7 +24409,7 @@ function App(){
                         {Object.entries(typeCounts).map(([type,cnt])=><span key={type} style={{padding:"2px 6px",borderRadius:4,fontSize:9,fontWeight:700,background:taskColor(type).bg,color:taskColor(type).c}}>{type==="返却後洗車"?"返洗":legTypeLabel(type)}:{cnt}</span>)}
                       </div>
                     </div>
-                    <div style={{fontSize:9,color:"#64748b",marginBottom:6}}>割当済{dbTasks.filter(t=>t.assignee).length}件 / 未割当{unassigned.length}件</div>
+                    <div style={{fontSize:9,color:"#64748b",marginBottom:6}}>割当済{dbTasks.length-unassigned.length}件 / 未割当{unassigned.length}件</div>
                     {Object.entries(byPerson).map(([name,pts])=>{
                       const sorted=pts.sort(sortT);
                       const sh=shiftList.find(s=>s.name===name);
@@ -24501,7 +24501,7 @@ function App(){
                   dbTasks.forEach(t=>{
                     const a=t.assignee||"";
                     if(a&&byPerson[a]!==undefined){byPerson[a].push(t);}
-                    else if(a&&!duty.includes(a)){if(!byPerson[a])byPerson[a]=[];byPerson[a].push(t);}
+                    else if(a&&shiftList.some(function(_s){return _s.name===a&&offS.has(_s.symbol);})){unassigned.push(t);}/* ★2026-12-11 欠勤・休みの人の担当は画面上だけ未割当に（DBは書かない） */else if(a&&!duty.includes(a)){if(!byPerson[a])byPerson[a]=[];byPerson[a].push(t);}
                     else{unassigned.push(t);}
                   });
                   const sortT=(a,b)=>{if(a.done!==b.done)return a.done?1:-1;return(a.time||"99:99").localeCompare(b.time||"99:99");};
@@ -24561,7 +24561,7 @@ function App(){
                         {Object.entries(typeCounts2).map(([type,cnt])=><span key={type} style={{padding:"2px 6px",borderRadius:4,fontSize:9,fontWeight:700,background:taskColor(type).bg,color:taskColor(type).c}}>{type==="返却後洗車"?"返洗":legTypeLabel(type)}:{cnt}</span>)}
                       </div>
                     </div>
-                    <div style={{fontSize:9,color:"#64748b",marginBottom:6}}>割当済{dbTasks.filter(t=>t.assignee).length}件 / 未割当{unassigned.length}件</div>
+                    <div style={{fontSize:9,color:"#64748b",marginBottom:6}}>割当済{dbTasks.length-unassigned.length}件 / 未割当{unassigned.length}件</div>
                     {Object.entries(byPerson).map(([name,pts])=>{
                       const sorted=pts.sort(sortT);
                       const sh=shiftList.find(s=>s.name===name);
@@ -25361,7 +25361,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.633-BT";
+const APP_VERSION="v1.0.634-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
