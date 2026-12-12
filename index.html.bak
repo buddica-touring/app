@@ -4255,9 +4255,10 @@ INIT_VEHICLES.forEach(v=>{c[v.code]=cm[v.type]||"#6b7280";});return c;})();
 function toLD(dt){return dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");}
 /* ★2026-12-12 nosh「旧価格と新価格の対象者を見分けるバッジ」：補償料の値上げ（HDM公式 12/12〜 免責1,650・フル2,000）前に受けた予約に「旧料金」。
    HDM公式（ota=HANDYMAN）＝12/12 0時(JST)より前の予約。OTA・BUDDICA（ota空欄）＝値段をまだ変えていないので、ota の日付が null の間は全部旧料金。切り替えたら ota に切替日時を入れる。 */
-const INS_CUT={official:"2026-12-11T15:00:00Z",ota:null,from:"2026-12-12"};
+/* 2026-12-12 14:37 JST HDMのOTA5社の補償料切替が完了（補償値上げスレッド）→ ota に入れた。BUDDICA（自社サイト・OTA）はまだ旧料金なので buddica は null のまま。切り替えたら日時を入れる。 */
+const INS_CUT={official:"2026-12-11T15:00:00Z",ota:"2026-12-12T05:37:00Z",buddica:null,from:"2026-12-12"};
 const INS_OFFICIAL=["HANDYMAN"];
-function insOldOf(t){try{if(!t)return false;var r=(t.createdAt!==undefined&&(t.lendDate||t.returnDate))?t:((DB._resIdx||{})[t.reservationId||t.id]);if(!r)return false;var rd=String(r.returnDate||r.lendDate||"").slice(0,10);if(rd&&rd<INS_CUT.from)return false;var off=INS_OFFICIAL.indexOf(r.ota)>=0;var cut=off?INS_CUT.official:INS_CUT.ota;if(!cut)return true;var c=r.createdAt?new Date(r.createdAt):null;return !!(c&&!isNaN(c)&&c<new Date(cut));}catch(e){return false;}}
+function insOldOf(t){try{if(!t)return false;var r=(t.createdAt!==undefined&&(t.lendDate||t.returnDate))?t:((DB._resIdx||{})[t.reservationId||t.id]);if(!r)return false;var rd=String(r.returnDate||r.lendDate||"").slice(0,10);if(rd&&rd<INS_CUT.from)return false;var off=INS_OFFICIAL.indexOf(r.ota)>=0;var cut=(r.brand==="BUDDICA")?INS_CUT.buddica:(off?INS_CUT.official:INS_CUT.ota);if(!cut)return true;var c=r.createdAt?new Date(r.createdAt):null;return !!(c&&!isNaN(c)&&c<new Date(cut));}catch(e){return false;}}
 function insOldTag(t){return insOldOf(t)?<span title="補償料の値上げ前に受けた予約（今の補償は予約時の旧料金。補償を上げた先のプランは新料金）" style={{marginLeft:3,fontSize:8,fontWeight:800,padding:"1px 4px",borderRadius:3,background:"#e0e7ff",color:"#3730a3",whiteSpace:"nowrap"}}>旧料金</span>:null;}
 function fmtD(d){if(!d)return"";const s=String(d);const dt=new Date(s.length===10?s+"T00:00:00":s);if(isNaN(dt))return d;const w=["日","月","火","水","木","金","土"];return`${dt.getMonth()+1}/${dt.getDate()}(${w[dt.getDay()]})`;}
 function fmtFull(d){if(!d)return"";const s=String(d);const dt=new Date(s.length===10?s+"T00:00:00":s);if(isNaN(dt))return d;const w=["日","月","火","水","木","金","土"];return`${dt.getFullYear()}年${dt.getMonth()+1}月${dt.getDate()}日(${w[dt.getDay()]})`;}
@@ -25367,7 +25368,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.636-BT";
+const APP_VERSION="v1.0.637-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
