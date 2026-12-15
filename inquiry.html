@@ -391,6 +391,8 @@ const { createClient } = supabase;
 const SB_URL = 'https://ggqugvyskyiblxiycpci.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18';
 const GAS_URL = 'PASTE_BT_INQUIRY_WEBAPP_URL_HERE'; // ★GAS(gas_inquiry_bt.gs)をWebAppデプロイしたURLに差替
+// 2026-12-15: 返信送信専用（認証つき・差出人 reserve.touring@）。AI分析・同期は従来の GAS_URL のまま（未接続）
+const SEND_URL = 'https://script.google.com/macros/s/AKfycbxvEmMaKKGu-ClPJnFgrtxmehE1R0hhtrmHIENR4sm_B8B5znHbzZwosaK7lLgv7WLNOw/exec';
 const GAS_OK = /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GAS_URL); // 2026-12-09: 仮文字のままなら未接続＝送信・AI分析を呼ばない
 const sb = createClient(SB_URL, SB_KEY);
 
@@ -609,6 +611,7 @@ function InquiryDetail({inq, onReplyOk, onRefresh, onBack, isMobile, staff}) {
   const [showRegister, setShowRegister] = useState(false);
   const [toast, setToast]               = useState(null);
   const autoDraftRef = useRef('');
+  const noResendRef = useRef(false); // 送信済み・送信不明のあとは、この画面から再送させない
   const LOCK_TIMEOUT = 30 * 60 * 1000; // 30分
 
   // ステータス変更（DB更新 + ローカル反映）
@@ -800,7 +803,7 @@ function InquiryDetail({inq, onReplyOk, onRefresh, onBack, isMobile, staff}) {
       alert('返信内容を入力してください'); return;
     }
     if (!inq.email) { alert('送信先メールアドレスがありません'); return; }
-    if (!GAS_OK) { setMsgState({type:'err',txt:'❌ メール送信の接続が未設定のため送れません。対応済みにはしていません'}); return; }
+    if (noResendRef.current) { setMsgState({type:'err',txt:'⚠️ この問い合わせは送信済み、または送信できたか不明です。Gmailの送信済みを確認してください。再送はできません'}); return; }
     setSending(true); setMsgState(null);
 
     // 学習データの決定
@@ -819,15 +822,23 @@ function InquiryDetail({inq, onReplyOk, onRefresh, onBack, isMobile, staff}) {
     try {
       // 2026-12-09: no-cors だと送信失敗が読めず必ず「送信しました」になっていた → 結果を読み、失敗なら止める（対応済みにしない）
       let _sr = null;
+      let _tok = '';
+      try { const _ss = await sb.auth.getSession(); _tok = (_ss && _ss.data && _ss.data.session && _ss.data.session.access_token) || ''; } catch(_e) {}
+      if (!_tok) throw new Error('ログインを確認できません。ログインし直してください（送信していません）');
+      noResendRef.current = true; // 送信リクエスト中・送信後は再送させない（失敗が確定した時だけ戻す）
       try {
-        const _res = await fetch(GAS_URL,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain'},
-          body:JSON.stringify({action:'send_reply',to:inq.email,subject:'Re: お問い合わせについて【BUDDICA TOURISM 高松空港店】',body:replyTxt,inquiry_id:inq.id})});
+        const _res = await fetch(SEND_URL,{method:'POST',mode:'cors',headers:{'Content-Type':'text/plain'},
+          body:JSON.stringify({action:'send_reply',token:_tok,subject:'Re: お問い合わせについて【BUDDICA TOURISM 高松空港店】',body:replyTxt,inquiry_id:inq.id})});
         _sr = await _res.json();
-      } catch(_e) { throw new Error('送信結果を確認できませんでした。Gmail の送信済みを確認してから、もう一度送ってください'); }
-      if (!_sr || !_sr.success) throw new Error('メールを送れませんでした（' + ((_sr && _sr.error) || '原因不明') + '）。対応済みにはしていません');
-      // bt_inquiries の既存列だけ保存（replied_at/auto_draft/match_score 等は列が無く、以前は更新ごと失敗していた）
+      } catch(_e) { throw new Error('送信できたか確認できません。Gmailの送信済みを確認してください。確認前に再送しないでください'); }
+      if (!_sr || !_sr.success) {
+        if (!_sr || _sr.uncertain || _sr.already_sent) throw new Error((_sr && _sr.error) || '送信できたか確認できません。Gmailの送信済みを確認してください。確認前に再送しないでください');
+        noResendRef.current = false; // 送信していないと確定（ログイン不可・宛先なし・Gmail拒否など）
+        throw new Error('メールを送れませんでした（' + (_sr.error || '原因不明') + '）。対応済みにはしていません');
+      }
+      // 送信は成功。対応済みの保存は送信側で済んでいるが、保存失敗でも再送はさせない（画面側で保存し直すだけ）
       const _up = await sb.from('bt_inquiries').update({ status:'replied', reply_content:replyTxt, was_edited:wasEdited }).eq('id',inq.id);
-      if (_up.error) throw new Error('メールは送信しましたが、画面の保存に失敗しました（' + _up.error.message + '）。二重に送らないでください');
+      if (_up.error) throw new Error('メールは送信しました。画面の保存だけ失敗しました（' + _up.error.message + '）。再送しないでください');
       // 担当者記録（カラム存在時のみ、エラーは無視）
       if (staff || assignedTo) {
         sb.from('bt_inquiries').update({assigned_to: staff||assignedTo, locked_at:null}).eq('id',inq.id).then(()=>{},()=>{});
