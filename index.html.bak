@@ -533,7 +533,7 @@ const DB = {
      ③mode='system'(再生成/同期)は人が入れる列(時間/変更/返却/メモ/確認/担当/場所/種別/補償/約款等)を書かず、DBが読込後に変わった列もDB優先で書かない。
      札幌APP(開くだけでは既存行を書かない)と同じ考え方。 */
   _base:{},
-  _SYS_SKIP:["時間","変更","返却","メモ","確認","担当","送迎場所","集客","内容","内案","確定","約款","LINE","決済","changed_json","date"],
+  _SYS_SKIP:["時間","変更","返却","メモ","確認","担当","送迎場所","集客","内容","内案","確定","約款","LINE","決済","changed_json","date","人数","便名"],/* ★2026-12-18 予約一覧から作り直したタスクの保存（system）で、マイページ・スタッフが入れた人数・便名を古い値に戻さない */
   _normVal(k,v){
     if(k==="changed_json"){try{const o=JSON.parse(v||"{}");delete o._src;return JSON.stringify(o);}catch(e){return String(v||"");}}
     if(v===null||v===undefined)return "";
@@ -575,6 +575,7 @@ const DB = {
         if(k==="_id")return;
         if(nr[k]===ref[k])return;                       /* この端末は変えていない列 */
         if(nr[k]===curN[k])return;                      /* DBと同じ値 */
+        if(k==="人数")return;                           /* ★2026-12-18 既存タスクの人数は書かない（書き手はお客様のマイページ＝bt_mp_info_sync だけ。端末の古い値で戻さない） */
         if(mode==="system"){
           if(DB._SYS_SKIP.indexOf(k)>=0)return;         /* 人が入れる列は再生成で書かない */
           if(base&&curN[k]!==base[k])return;            /* 読込後にDBが変わった列はDB優先 */
@@ -25379,7 +25380,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.640-BT";
+const APP_VERSION="v1.0.641-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
