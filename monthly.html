@@ -83,6 +83,7 @@ if (window.self !== window.top) {
   });
 }
 </script>
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 </head>
 <body>
 
@@ -218,7 +219,7 @@ async function loadBudget(y){
 async function _saveBudgetData(){
   if(store==='total')return;
   const key='budget_'+store+'_'+year;
-  await fetch(SU+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify({key,value:JSON.stringify(budgetData)})});
+  await HMAuth.fetch(SU+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify({key,value:JSON.stringify(budgetData)})});
 }
 function computeBudgetD(){
   const BD={};
@@ -416,7 +417,7 @@ async function loadManualExtra(y){
 async function _saveManualData(){
   if(store==='total')return;
   const key='extra_manual_'+store+'_'+year;
-  await fetch(SU+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify({key,value:JSON.stringify(manualData)})});
+  await HMAuth.fetch(SU+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify({key,value:JSON.stringify(manualData)})});
 }
 
 function _recalcManual(){
@@ -504,7 +505,7 @@ window.addEventListener('DOMContentLoaded',function(){
   }
   updateTblHeight();
   _updateStateBar();
-  load();
+  HMAuth.require().then(load);   // ★2026-12-19 侵入対応: スタッフログイン後に読む
 });
 function sw(s){
   store=s;
@@ -525,7 +526,7 @@ async function sbq(tbl,qs){
   // Supabase max=1000行/クエリのためページネーションで全件取得
   const all=[];let offset=0;
   while(true){
-    const r=await fetch(`${SU}/rest/v1/${tbl}?${qs}&limit=1000&offset=${offset}`,{headers:{apikey:SK,'Authorization':authHeader(),'Range-Unit':'items','Prefer':'count=none'}});
+    const r=await HMAuth.fetch(`${SU}/rest/v1/${tbl}?${qs}&limit=1000&offset=${offset}`,{headers:{apikey:SK,'Authorization':authHeader(),'Range-Unit':'items','Prefer':'count=none'}});
     const batch=await r.json();
     if(!Array.isArray(batch)||batch.length===0)break;
     all.push(...batch);
@@ -536,7 +537,7 @@ async function sbq(tbl,qs){
 }
 async function sbgkey(tbl,key){
   try{
-    const r=await fetch(`${SU}/rest/v1/${tbl}?key=eq.${encodeURIComponent(key)}&select=key,value`,{headers:{apikey:SK,'Authorization':authHeader()}});
+    const r=await HMAuth.fetch(`${SU}/rest/v1/${tbl}?key=eq.${encodeURIComponent(key)}&select=key,value`,{headers:{apikey:SK,'Authorization':authHeader()}});
     const d=await r.json();
     return Array.isArray(d)&&d[0]?d[0].value:null;
   }catch(e){return null;}
