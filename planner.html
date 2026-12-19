@@ -106,6 +106,7 @@ table tr:nth-child(even){background:#fafbfc}
 
 <div class="content" id="content"><div class="loading"><div class="spinner"></div>データ読込中...</div></div>
 
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUPA_URL='https://ggqugvyskyiblxiycpci.supabase.co';
@@ -204,11 +205,7 @@ async function loadStoreData(){
 
 async function init(){
   try{
-    const{data:s}=await sb.auth.getSession();
-    if(!s||!s.session){
-      const{error}=await sb.auth.signInWithPassword({email:'member@g-lines.jp',password:'8888'});
-      if(error)throw new Error('Auth: '+error.message);
-    }
+    await HMAuth.attach(sb);   // ★2026-12-19 侵入対応: 共用アカウントの自動ログイン（パスワード直書き）をやめ、スタッフログイン必須に
     // URL/初期値を UI に反映 (BTは単一店舗のためセレクタなし)
     const selEl=document.getElementById('store-sel');
     if(selEl)selEl.value=_store;
