@@ -21,7 +21,8 @@ input.p:focus{border-color:#2563eb;outline:none}
 .scrim{position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:50;display:flex;align-items:center;justify-content:center}
 .lg{background:#fff;border-radius:12px;padding:20px;width:min(320px,90vw)}.lg input{width:100%;padding:9px;margin:5px 0;border:1.5px solid #cbd5e1;border-radius:8px;font-size:16px}
 .lg button{width:100%;padding:10px;background:#2563eb;color:#fff;border:0;border-radius:8px;font-weight:800;font-size:14px;cursor:pointer}
-</style></head><body>
+</style><script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
+</head><body>
 <div class="top"><b>💴 現価格マスター</b>
  <span style="display:flex;gap:4px;margin-left:6px"><button class="storebtn on" data-s="bt">高松</button></span>
  <select id="mon" onchange="render()"></select>
@@ -39,8 +40,8 @@ const TN={A:'A 通常',B:'B 準繁忙',C:'C 繁忙(お盆/年末)'};const TC={A:
 let STORE='bt', MASTER=null, MONTH=null;
 const tbl=()=>'bt_app_settings';
 function authHeader(){try{var t=JSON.parse(localStorage.getItem('sb-ggqugvyskyiblxiycpci-auth-token'));if(t&&t.access_token&&(!t.expires_at||t.expires_at>Math.floor(Date.now()/1000)))return 'Bearer '+t.access_token;}catch(e){}return 'Bearer '+SK;}
-async function sbGet(path){const r=await fetch(SU+'/rest/v1/'+path,{headers:{apikey:SK,'Authorization':authHeader()}});if(!r.ok)return null;return await r.json();}
-async function sbPutKey(key,value){const r=await fetch(SU+'/rest/v1/'+tbl()+'?on_conflict=key',{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({key:key,value:JSON.stringify(value)})});if(!r.ok)throw new Error('HTTP '+r.status+' '+await r.text());}
+async function sbGet(path){const r=await HMAuth.fetch(SU+'/rest/v1/'+path,{headers:{apikey:SK,'Authorization':authHeader()}});if(!r.ok)return null;return await r.json();}
+async function sbPutKey(key,value){const r=await HMAuth.fetch(SU+'/rest/v1/'+tbl()+'?on_conflict=key',{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({key:key,value:JSON.stringify(value)})});if(!r.ok)throw new Error('HTTP '+r.status+' '+await r.text());}
 async function sbPut(value){return sbPutKey('hdm_price_master',value);}
 // 現価格マスター → KEYDROP価格(prices+presets)へ変換。日付ごとに現価格課金を再現（keydrop.js無改修）
 function masterToKeydrop(m){
@@ -112,5 +113,5 @@ async function save(){
    document.getElementById('status').textContent='✅ 保存しました（'+MASTER.updated_at+'）'+extra;document.getElementById('status').style.color='#16a34a';}
  catch(e){if(String(e).includes('401')||String(e).includes('403')){needLogin();return;}document.getElementById('status').textContent='保存失敗: '+e.message;document.getElementById('status').style.color='#dc2626';}
 }
-load();
+HMAuth.require().then(load);   // ★2026-12-19 侵入対応: スタッフログイン後に読む
 </script></body></html>
