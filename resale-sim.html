@@ -292,6 +292,7 @@ section{display:grid;gap:12px}
   </section>
 </div>
 
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const f1=v=>(Math.abs(v)>=100?Math.round(Math.abs(v)).toLocaleString():+Math.abs(v).toFixed(1));
@@ -718,8 +719,8 @@ async function fxInit(){fxDraw();
   try{if(!window.supabase){await new Promise((ok,ng)=>{const e=document.createElement("script");e.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";e.onload=ok;e.onerror=ng;document.head.appendChild(e)})}
   }catch(e){FXS.state="nolib";return fxDraw()}
   // 進行管理のログイン（同じサイトの保存）をそのまま使う。トークンの更新は進行管理側に任せる
-  let tok=null;try{const v=JSON.parse(localStorage.getItem("sb-ggqugvyskyiblxiycpci-auth-token")||"null");if(v&&v.access_token&&(!v.expires_at||v.expires_at*1000>Date.now()+30000))tok=v.access_token}catch(e){}
-  // 進行管理と同じく、ログインがなければ公開キーで読み書きする（nosh 承認 11/06）
+  // ★2026-12-19 侵入対応: 公開キーでの読み書きをやめ、スタッフログイン必須（未ログインはログイン画面）
+  const tok=await HMAuth.require();
   FXS.sb=window.supabase.createClient(FX_URL,FX_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},...(tok?{global:{headers:{Authorization:`Bearer ${tok}`}}}:{})});
   const {data,error}=await FXS.sb.from("bt_store_fixed_costs").select("id,item,amount,sort,note,updated_at").order("sort");
   if(error){FXS.state=/does not exist|relation|schema cache/i.test(error.message||"")?"notable":"nolib";return fxDraw()}
