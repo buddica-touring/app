@@ -80,6 +80,7 @@
     .cls{font-size:7px;padding:0 3px}
   }
 </style>
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -153,7 +154,7 @@ function saveStore(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){
 // 🔗 入力値(単価/目標稼働率/台数/日数)を全端末で共有＝bt_app_settings に保存（DBが正）
 const SKEY='salesim_inputs';
 async function loadShared(){
-  try{const r=await fetch(BT_SB+'/rest/v1/bt_app_settings?select=value&key=eq.'+SKEY,{headers:H()});
+  try{const r=await HMAuth.fetch(BT_SB+'/rest/v1/bt_app_settings?select=value&key=eq.'+SKEY,{headers:H()});
     if(!r.ok)return;const j=await r.json();if(j&&j[0]&&j[0].value){const obj=JSON.parse(j[0].value);if(obj&&typeof obj==='object'){const s=loadStore();Object.assign(s,obj);saveStore(s);}}
   }catch(e){}
 }
@@ -162,21 +163,21 @@ function saveShared(){
   if(_saveT)clearTimeout(_saveT);
   _saveT=setTimeout(function(){
     try{const body=JSON.stringify([{key:SKEY,value:JSON.stringify(loadStore()),updated_at:new Date().toISOString()}]);
-      fetch(BT_SB+'/rest/v1/bt_app_settings?on_conflict=key',{method:'POST',headers:Object.assign({'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},H()),body:body}).catch(function(){});
+      HMAuth.fetch(BT_SB+'/rest/v1/bt_app_settings?on_conflict=key',{method:'POST',headers:Object.assign({'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},H()),body:body}).catch(function(){});
     }catch(e){}
   },800);
 }
 
 async function fetchVeh(){
-  const r=await fetch(BT_SB+'/rest/v1/bt_vehicles?select=code,name,plate_no,type&active=eq.true&order=type.asc,name.asc',{headers:H()});
+  const r=await HMAuth.fetch(BT_SB+'/rest/v1/bt_vehicles?select=code,name,plate_no,type&active=eq.true&order=type.asc,name.asc',{headers:H()});
   if(!r.ok) throw new Error('HTTP '+r.status);
   return await r.json();
 }
 async function fetchActual(){
   const now=new Date();
   const [fl,rs]=await Promise.all([
-    fetch(BT_SB+'/rest/v1/bt_fleet?select=reservation_id,vehicle_code',{headers:H()}).then(r=>r.json()),
-    fetch(BT_SB+'/rest/v1/bt_reservations?select=id,base_price,option_price,discount,price,start_date,end_date,status',{headers:H()}).then(r=>r.json())
+    HMAuth.fetch(BT_SB+'/rest/v1/bt_fleet?select=reservation_id,vehicle_code',{headers:H()}).then(r=>r.json()),
+    HMAuth.fetch(BT_SB+'/rest/v1/bt_reservations?select=id,base_price,option_price,discount,price,start_date,end_date,status',{headers:H()}).then(r=>r.json())
   ]);
   const CX=['cancelled','キャンセル','cancel'];
   const byId={};
@@ -290,7 +291,7 @@ function reset_(){const s=loadStore();Object.keys(s).forEach(k=>{if(/^(p_|u_|n_)
 
 (async function(){
   const st=g('status');
-  if(!_sbToken()){st.style.display='block';st.textContent='⚠️ 管理APPにログインしてからこのページを開いてください（車両マスター・実績はログイン必須）。';return;}
+  await HMAuth.require();   // ★2026-12-19 侵入対応: 未ログインはログイン画面（ログイン後に読む）
   try{
     await loadShared();
     const s=loadStore();['iDays'].forEach(k=>{if(s[k]!=null&&g(k))g(k).value=s[k];});
