@@ -101,7 +101,7 @@ const {useState,useMemo,useCallback,useEffect,useRef}=React;
 
 /* ===== Supabase 設定 ===== */
 const SUPABASE_URL = "https://ggqugvyskyiblxiycpci.supabase.co";
-const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18"; // anon key（RLSで保護）
+const SUPABASE_KEY = "sb_publishable_fI8HYYDFn3Soa4kOMbNCAA_oOxGPPKV"; // anon key（RLSで保護）
 const SB_ENABLED = !!(SUPABASE_URL && SUPABASE_KEY);
 /* ★2026-11-15 エラー見張り 第3段（nosh「エラーを拾ってくれ」「全部」）：保存（DB への書込）と EF の呼び出しが失敗したら、本部の見張りに1件記録する
    見るだけ：通信の中身・結果は変えない。読み込み（GET）は数えない。送るのは 表/EF の名前・状態番号・エラー番号だけ（お客様の情報は送らない）
@@ -25380,7 +25380,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.642-BT";
+const APP_VERSION="v1.0.643-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -26767,7 +26767,7 @@ function BtAccidentTab({sb,vehicles:vehP,staff,data:dataP,fleet:fleetP,pub}){
     if(ids.length){const{data:rv}=await sb.from("bt_reservations").select("id,name,insurance").in("id",ids);const m={};(rv||[]).forEach(x=>{m[x.id]=x;});setResv(m);}
   },[sb,pub]);
   React.useEffect(()=>{if(!sb)return;let on=true;(async()=>{
-    if(pub){try{await fetch(BT_ACC_EF,{method:"POST",headers:{"Authorization":"Bearer "+pub.anon,"apikey":pub.anon,"Content-Type":"application/json"},body:JSON.stringify({action:"sync_public"})});}catch(e){}if(on){setMsg("");await load();}return;}
+    if(pub){try{await fetch(BT_ACC_EF,{method:"POST",headers:{"Authorization":"Bearer "+await (async()=>{try{const g=await sb.auth.getSession();return (g&&g.data&&g.data.session&&g.data.session.access_token)||pub.anon;}catch(e){return pub.anon;}})(),"apikey":pub.anon,"Content-Type":"application/json"},body:JSON.stringify({action:"sync_public"})});}catch(e){}if(on){setMsg("");await load();}return;}
     try{const r=await btAccFetch({action:"sync"});const j=await r.json().catch(()=>({}));if(on)setMsg(j&&j.ok?"":"Slackの取り込みに失敗しました（表示は前回までの記録です）"+(j&&j.failed?"："+j.failed+"件":"")+(j&&j.error?"："+j.error:""));}catch(e){if(on)setMsg("Slackの取り込みに失敗しました（表示は前回までの記録です）："+(e.message||e));}
     if(on)await load();
   })();return()=>{on=false;};},[sb,load]);
