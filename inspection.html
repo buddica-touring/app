@@ -70,6 +70,7 @@
 <button id="reload" title="最新に更新">🔄</button>
 <div id="st">接続中…</div>
 
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'sb_publishable_fI8HYYDFn3Soa4kOMbNCAA_oOxGPPKV',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="insp-howto.js?v=1"></script>
 <script>
@@ -78,7 +79,7 @@ const sb=supabase.createClient(SB_URL,ANON,{realtime:{params:{eventsPerSecond:5}
 const $=id=>document.getElementById(id);
 function setStatus(t){$("st").textContent=t;}
 function fesc(s){return String(s==null?"":s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
-// ===== 🔧 点検（出発前点検／返却後点検）・ログイン不要 =====
+// ===== 🔧 点検（出発前点検／返却後点検）・スタッフログイン必須（2026-12-19〜） =====
 // 予約番号は画面にもやり取りにも出さない。サーバが予約ごとに作る推測できない鍵 k だけで読み書きする（オーナー指示 2026-10-15）。
 // 読む＝bt_inspection_targets（日時・車両名・ナンバー・チェック・写真だけ）／書く＝bt_inspection_set（1チェック＝1行）・bt_inspection_photo_add／外す＝bt_inspection_photo_del（墓標）
 const INSP_ITEMS={
@@ -217,8 +218,11 @@ $("viewInsp").addEventListener("change",async e=>{
   } else if(t.dataset.memo){ inspSave(key,kind,"_memo",null,String(t.value||"")).then(ok=>{if(ok)setStatus("メモを保存しました");}); }
 });
 // 他の人のチェックは 🔄（右下）か タブの切替で最新に（ログイン不要のためリアルタイム購読はしない）
+// ★2026-12-19 侵入対応: 点検写真を非公開にしたので、スタッフログイン後に読む（管理アプリと同じユーザー名・パスコード）
+HMAuth.attach(sb).then(()=>{
 $("reload").addEventListener("click",()=>{ if($("viewInsp").style.display!=="none"){INSP.resv=null;renderInsp();} });
 renderInsp();
+});
 </script>
 </body>
 </html>
