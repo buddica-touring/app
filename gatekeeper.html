@@ -30,6 +30,7 @@ button{cursor:pointer;background:#22346a;font-weight:600}button.on{background:#F
 <button id="reload">↻ 更新</button>
 </div></header>
 <div class="wrap"><div id="feed"><div class="empty">読み込み中…（本体APPにログイン済みの端末で開いてください）</div></div></div>
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 <script>
 const MAIN='https://ckrxttbnawkclshczsia.supabase.co', MANON='sb_publishable_aTVhlY0YD-5BBfI03ZNnsg_MzO_vsIe';
 const BTSB='https://ggqugvyskyiblxiycpci.supabase.co', BTANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18';
@@ -59,8 +60,10 @@ function human(r){ // 一文で「何をしたか」
 }
 // ★2026-10-03 プロジェクト整合: C.sb のref(sb-<ref>-auth-token)に一致するトークンだけ使う(別プロジェクトのトークンをBearer送信→401事故を根治)。不一致/未ログインはnull。
 function _sbToken(){try{const ref=(new URL(C.sb).host.split('.')[0]||'');if(!ref)return null;const v=JSON.parse(localStorage.getItem('sb-'+ref+'-auth-token'));if(!v)return null;const t=(v&&v.access_token)||(v&&v.currentSession&&v.currentSession.access_token)||(v&&v.session&&v.session.access_token)||(Array.isArray(v)&&typeof v[0]==='string'?v[0]:null);return t||null;}catch(e){return null;}}
+// ★2026-12-19 侵入対応: 高松(BT)はスタッフログイン必須。ログインのトークンで読む（HMAuth.fetch）
+const _f=(u,o)=>(C.sb===BTSB?HMAuth.fetch(u,o):fetch(u,o));
 let onlyWarn=false, showAll=false;
-async function rpc(fn,args){const tok=_sbToken();const H={apikey:C.anon,'Content-Type':'application/json'};if(tok)H.Authorization='Bearer '+tok;const r=await fetch(C.sb+'/rest/v1/rpc/'+fn,{method:'POST',headers:H,body:JSON.stringify(args||{})});if(!r.ok)throw new Error(fn+' '+r.status);return r.json();}
+async function rpc(fn,args){const tok=_sbToken();const H={apikey:C.anon,'Content-Type':'application/json'};if(tok)H.Authorization='Bearer '+tok;const r=await _f(C.sb+'/rest/v1/rpc/'+fn,{method:'POST',headers:H,body:JSON.stringify(args||{})});if(!r.ok)throw new Error(fn+' '+r.status);return r.json();}
 function whoClass(w){w=(w||'').toLowerCase();if(w.indexOf('gatekeeper')>=0)return'gk';if(w==='customer'||w.indexOf('mypage')>=0)return'cust';if(w.indexOf('staff')===0)return'staff';return'mach';}
 function whoLabel(w){const c=whoClass(w);if(c==='gk')return'🛡️ 3号';if(c==='cust')return'👤 顧客';if(c==='staff'){const p=(w||'').split(':')[1];return '🧑‍🔧 '+esc(p||'スタッフ');}return'⚙️ システム';}
 function classify(r){const s=r.summary||'';const human=((r.who||'').indexOf('staff')===0||r.who==='customer');
@@ -100,5 +103,7 @@ document.getElementById('reload').onclick=load;
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')load();});
 document.getElementById('fWarn').onclick=function(){onlyWarn=!onlyWarn;this.classList.toggle('on',onlyWarn);load();};
 document.getElementById('fAll').onclick=function(){showAll=!showAll;this.classList.toggle('on',showAll);load();};
+(C.sb===BTSB?HMAuth.require():Promise.resolve()).then(()=>{   // ★2026-12-19 侵入対応: 高松はログイン後に読む
 load();setInterval(()=>{if(!document.getElementById('q').value)load();},30000);
+});
 </script></body></html>
