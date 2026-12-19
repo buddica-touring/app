@@ -200,6 +200,7 @@ details + details{margin-top:8px}
 </div>
 <div class="sim-view-section" style="display:none"><iframe id="simFrame" title="収支シミュ" style="width:100%;height:calc(100vh - 48px);min-height:2300px;border:0;background:#f1f5f9"></iframe></div>
 
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 // ==================== Supabase 接続 ====================
@@ -209,11 +210,8 @@ const sb=window.supabase.createClient(SUPA_URL,SUPA_KEY);
 
 // 認証
 async function ensureAuth(){
-  const{data:s}=await sb.auth.getSession();
-  if(!s||!s.session){
-    const{error}=await sb.auth.signInWithPassword({email:'member@g-lines.jp',password:'8888'});
-    if(error)throw new Error('認証失敗: '+error.message);
-  }
+  // ★2026-12-19 侵入対応: 共用アカウントの自動ログイン（パスワード直書き）をやめ、スタッフログイン必須に
+  await HMAuth.attach(sb);
 }
 
 // ==================== 定数 (FORMULA v1.2 / VARIABLES v1.4 同期) ====================
