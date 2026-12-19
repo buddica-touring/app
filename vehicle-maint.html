@@ -49,7 +49,7 @@ async function tok(){const{data}=await SBC().auth.getSession();return data&&data
 async function sb(path,method,body,prefer){const t=await tok();if(!t)throw new Error('LOGIN');const r=await fetch(URL_()+'/rest/v1/'+tp(path),{method:method||'GET',headers:{apikey:ANON(),Authorization:'Bearer '+t,'Content-Type':'application/json',Prefer:prefer||'return=representation'},body:body?JSON.stringify(body):undefined});if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,200));const x=await r.text();return x?JSON.parse(x):null;}
 async function sbAll(p){let a=[];for(let o=0;o<50000;o+=1000){const x=await sb(p+'&limit=1000&offset='+o);a=a.concat(x||[]);if(!x||x.length<1000)break;}return a;}
 const pick=(o,ks)=>{for(const k of ks)if(o[k])return String(o[k]).slice(0,10);return '';};
-async function mileage(){const r=await fetch(URL_()+'/rest/v1/rpc/'+(store==='bt'?'bt_company_mileage':'company_mileage'),{method:'POST',headers:{apikey:ANON(),Authorization:'Bearer '+ANON(),'Content-Type':'application/json'},body:JSON.stringify(store==='bt'?{}:{p_store:store})});if(!r.ok)throw new Error('走行距離を読めません HTTP '+r.status);const a=await r.json();return Array.isArray(a)?a:[];}
+async function mileage(){const r=await fetch(URL_()+'/rest/v1/rpc/'+(store==='bt'?'bt_company_mileage':'company_mileage'),{method:'POST',headers:{apikey:ANON(),Authorization:'Bearer '+((await tok())||ANON()),'Content-Type':'application/json'},body:JSON.stringify(store==='bt'?{}:{p_store:store})});if(!r.ok)throw new Error('走行距離を読めません HTTP '+r.status);const a=await r.json();return Array.isArray(a)?a:[];}
 async function load(){
   const [vs,mts,vd,lg,mi]=await Promise.all([
     sbAll(C().vt+'?select=*&order=code.asc'),
