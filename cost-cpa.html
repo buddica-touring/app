@@ -78,6 +78,7 @@
   <div id="hplist" style="display:none"></div>
 </div>
 <div id="st">接続中…</div>
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 <script>
 const SB='https://ggqugvyskyiblxiycpci.supabase.co';
 const ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18';
@@ -86,8 +87,8 @@ const $=id=>document.getElementById(id);
 const yen=n=>'¥'+Math.round(n||0).toLocaleString();
 const yk=n=>'¥'+Math.round((n||0)/10000).toLocaleString()+'万';
 function setSt(t){$('st').textContent=t;}
-async function sbGet(path){const r=await fetch(SB+'/rest/v1/'+path,{headers:{apikey:ANON,Authorization:'Bearer '+ANON}});if(!r.ok)throw new Error(r.status);return r.json();}
-async function sbPost(path,body){const r=await fetch(SB+'/rest/v1/'+path,{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify(body||{})});if(!r.ok)throw new Error(r.status);return r.json();}
+async function sbGet(path){const r=await HMAuth.fetch(SB+'/rest/v1/'+path,{headers:{apikey:ANON,Authorization:'Bearer '+ANON}});if(!r.ok)throw new Error(r.status);return r.json();}
+async function sbPost(path,body){const r=await HMAuth.fetch(SB+'/rest/v1/'+path,{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify(body||{})});if(!r.ok)throw new Error(r.status);return r.json();}
 function nowYM(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
 let AD={}, MONTHS=[], HPACQ=[], TAB='cpa', HPRET={}, OTASPLIT={};
 // ②流通/返却：返却月ごとに、その月に返るHP予約の件数・獲得原価合計・平均CPA。{返却月:{cnt,cost,cpa}}
@@ -208,14 +209,14 @@ async function saveAd(){
   setSt('保存中…'); $('msg').textContent='';
   const clean={}; Object.keys(AD).forEach(k=>{if(+AD[k]>0)clean[k]=+AD[k];});
   try{
-    let r=await fetch(SB+'/rest/v1/bt_app_settings?key=eq.hp_adspend_bt',{method:'PATCH',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({value:JSON.stringify(clean)})});
+    let r=await HMAuth.fetch(SB+'/rest/v1/bt_app_settings?key=eq.hp_adspend_bt',{method:'PATCH',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({value:JSON.stringify(clean)})});
     let d=await r.json();
-    if(!Array.isArray(d)||!d.length){ r=await fetch(SB+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify({key:'hp_adspend_bt',value:JSON.stringify(clean)})}); }
+    if(!Array.isArray(d)||!d.length){ r=await HMAuth.fetch(SB+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify({key:'hp_adspend_bt',value:JSON.stringify(clean)})}); }
     if(r.ok){$('msg').textContent='✅ 保存しました';setSt('保存OK');setTimeout(()=>{$('msg').textContent='';},2500);}
     else{$('msg').textContent='保存失敗';setSt('保存失敗 '+r.status);}
   }catch(e){$('msg').textContent='保存失敗';setSt('保存失敗 '+e.message);}
 }
-load();
+HMAuth.require().then(load);
 </script>
 </body>
 </html>
