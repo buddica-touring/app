@@ -89,6 +89,7 @@ if (window.self !== window.top) {
   });
 }
 </script>
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 </head>
 <body>
 <div class="hdr">
@@ -331,7 +332,7 @@ window.addEventListener('DOMContentLoaded',function(){
   // URLパラメータでstore固定の場合は他店ボタンを非表示
   if(_urlStore==='tkm'){var bs=document.getElementById('bs');if(bs)bs.style.display='none';}
   else if(_urlStore==='spk'){var bn=document.getElementById('bn');if(bn)bn.style.display='none';}
-  updateStickyTop();init();
+  updateStickyTop();HMAuth.require().then(init);   // ★2026-12-19 侵入対応: スタッフログイン後に読む
 });
 function sw(s){collectInputs();store=s;localStorage.setItem('cm_last_store',s);document.getElementById('bn').className='sbtn'+(s==='tkm'?' on':'');document.getElementById('bs').className='sbtn'+(s==='spk'?' on':'');vals={};budgetVals={};init();}
 function cy(d){collectInputs();year+=d;localStorage.setItem('cm_last_year',String(year));document.getElementById('yl').textContent=year;vals={};budgetVals={};init();}
@@ -344,11 +345,11 @@ function setMode(m){collectInputs();mode=m;localStorage.setItem('cm_last_mode',m
 function setTheme(t){collectInputs();theme=t;localStorage.setItem('cm_last_theme',t);['pl','cf'].forEach(id=>{var el=document.getElementById('cm_theme_'+id);if(el)el.className='sbtn'+(theme===id?' on':'');});render();}
 function _modeLabel(){return mode==='yosan'?'📋 予算':mode==='jisseki'?'📊 実績':'📊 比較';}
 
-async function sbqA(t,qs){try{const r=await fetch(`${SU}/rest/v1/${t}?${qs}&limit=5000`,{headers:{apikey:SK,'Authorization':authHeader()}});const d=await r.json();return Array.isArray(d)?d:[];}catch(e){return[];}}
-async function sbg(t,k){try{const r=await fetch(`${SU}/rest/v1/${t}?key=eq.${encodeURIComponent(k)}&select=key,value`,{headers:{apikey:SK,'Authorization':authHeader()}});const d=await r.json();return Array.isArray(d)&&d[0]?d[0].value:null;}catch(e){return null;}}
+async function sbqA(t,qs){try{const r=await HMAuth.fetch(`${SU}/rest/v1/${t}?${qs}&limit=5000`,{headers:{apikey:SK,'Authorization':authHeader()}});const d=await r.json();return Array.isArray(d)?d:[];}catch(e){return[];}}
+async function sbg(t,k){try{const r=await HMAuth.fetch(`${SU}/rest/v1/${t}?key=eq.${encodeURIComponent(k)}&select=key,value`,{headers:{apikey:SK,'Authorization':authHeader()}});const d=await r.json();return Array.isArray(d)&&d[0]?d[0].value:null;}catch(e){return null;}}
 async function sbu(t,k,v){
   // ★ NHA 成功パターン完全コピー：authHeader() でセッショントークン経由
-  return fetch(`${SU}/rest/v1/${t}`,{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify({key:k,value:v})});
+  return HMAuth.fetch(`${SU}/rest/v1/${t}`,{method:'POST',headers:{apikey:SK,'Authorization':authHeader(),'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'},body:JSON.stringify({key:k,value:v})});
 }
 
 async function init(){
@@ -389,7 +390,7 @@ async function init(){
   // ★ クラス定義取得（bt_classes でクラス名・色・順序を取得）
   let _classDefs=[];
   try{
-    const r=await fetch(`${SU}/rest/v1/bt_classes?store_id=eq.tkm&order=sort_order&select=*`,{headers:{apikey:SK,'Authorization':authHeader()}});
+    const r=await HMAuth.fetch(`${SU}/rest/v1/bt_classes?store_id=eq.tkm&order=sort_order&select=*`,{headers:{apikey:SK,'Authorization':authHeader()}});
     const d=await r.json();
     if(Array.isArray(d))_classDefs=d;
   }catch(e){}
@@ -623,7 +624,7 @@ async function completeReset(){
     // 2. DB の cm_*/cost_*/cm_budget_* を削除
     const patterns=['cm_tkm_*','cost_tkm_*','cm_budget_tkm_*','cm_spk_*','cost_spk_*','cm_budget_spk_*'];
     for(const p of patterns){
-      await fetch(`${SU}/rest/v1/bt_app_settings?key=like.${encodeURIComponent(p)}`,{
+      await HMAuth.fetch(`${SU}/rest/v1/bt_app_settings?key=like.${encodeURIComponent(p)}`,{
         method:'DELETE',
         headers:{apikey:SK,'Authorization':authHeader()}
       });
