@@ -292,20 +292,9 @@ try{window.HDMStale.versionGuard(/var BASE_V\s*=\s*'(\d+)'/);}catch(e){} /* ★2
 /* ===== Auth UI (ログイン画面) =====
    ユーザー名 → Email マッピングテーブル（v1.0.29-BT）
    スタッフはユーザー名と4桁パスコードでログイン → 内部で Supabase Auth (email) に変換 */
-const BT_USER_MAP = {
-  'oshita':    'oshita@bt.hdm',
-  'takeyama':  'takeyama@bt.hdm',
-  'saito-y':   'saito-y@bt.hdm',
-  'toshima':   'toshima@bt.hdm',
-  'saito-s':   'saito-s@bt.hdm',
-  'hashisaka': 'hashisaka@bt.hdm',
-  'takano':    'takano@bt.hdm',
-  'higashitani':'higashitani@bt.hdm',
-  'kumei':     'kumei@bt.hdm',
-  'kurihara':  'kurihara@bt.hdm',
-  'hirose':    'hirose@bt.hdm',
-  'member':    'member@bt.hdm',
-};
+/* 2026-12-19 侵入対応: ユーザー名の一覧はコードに置かない。ユーザー名(英小文字・数字・-)＋ @bt.hdm でログイン用のメールにする（規則は従来の一覧と同じ） */
+const BT_EMAIL_DOMAIN = '@bt.hdm';
+function btEmailOf(u) { return /^[a-z0-9][a-z0-9._-]{0,40}$/.test(u) ? u + BT_EMAIL_DOMAIN : ''; }
 async function ensureAuthenticated() {
   await sbAuthPromise;
   if (sbCurrentUser) return true;
@@ -324,7 +313,7 @@ async function ensureAuthenticated() {
         <div id="bt-auth-msg" style="display:none;padding:8px 12px;background:#fef2f2;color:#991b1b;border-radius:4px;margin-bottom:12px;font-size:10pt"></div>
         <div style="margin-bottom:12px">
           <label style="display:block;font-size:9pt;font-weight:600;color:#374151;margin-bottom:4px">ユーザー名</label>
-          <input id="bt-auth-user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:5px;font-size:13pt" placeholder="oshita">
+          <input id="bt-auth-user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:5px;font-size:13pt" placeholder="ユーザー名">
         </div>
         <div style="margin-bottom:18px">
           <label style="display:block;font-size:9pt;font-weight:600;color:#374151;margin-bottom:4px">パスコード</label>
@@ -350,9 +339,9 @@ async function ensureAuthenticated() {
         msg.style.display = 'block';
         return;
       }
-      const email = BT_USER_MAP[username];
+      const email = btEmailOf(username);
       if (!email) {
-        msg.textContent = 'ユーザー名が違います（toshima / saito / saitogl / oshita / takeyama / member）';
+        msg.textContent = 'ユーザー名の形が違います（英小文字・数字）';
         msg.style.display = 'block';
         return;
       }
@@ -366,7 +355,7 @@ async function ensureAuthenticated() {
         document.body.removeChild(overlay);
         resolve(true);
       } catch (e) {
-        msg.textContent = 'パスコードが違います';
+        msg.textContent = 'ユーザー名かパスコードが違います';
         msg.style.display = 'block';
         submitBtn.disabled = false;
         submitBtn.textContent = 'ログイン';
@@ -26905,9 +26894,11 @@ function BtAccidentTab({sb,vehicles:vehP,staff,data:dataP,fleet:fleetP,pub}){
 function BtAnnouncementBoard({sb}){
   const meEmail=(typeof sbCurrentUser!=="undefined"&&sbCurrentUser&&sbCurrentUser.email)||"";
   const meUser=((meEmail.split("@")[0])||"").toLowerCase();
-  const ADMIN=["oshita","takeyama"];
-  const isAdmin=ADMIN.indexOf(meUser)>=0;
-  const NAME_JP={oshita:"大下",takeyama:"竹山","saito-y":"斎藤(BT)","saito-s":"斎藤(GL)",toshima:"戸島",hashisaka:"橋坂",takano:"高野",higashitani:"東谷",member:"共用"};
+  /* 2026-12-19 侵入対応: ユーザー名と氏名・管理者の一覧はコードに置かず、ログイン後に表 bt_login_names から読む */
+  const [nameRows,setNameRows]=React.useState([]);
+  React.useEffect(()=>{if(!sb)return;sb.from("bt_login_names").select("login,name_jp,is_admin").then(({data})=>{if(data)setNameRows(data);});},[sb]);
+  const NAME_JP=Object.fromEntries(nameRows.map(r=>[r.login,r.name_jp]));
+  const isAdmin=nameRows.some(r=>r.login===meUser&&r.is_admin);
   const dispName=(u)=>NAME_JP[(u||"").toLowerCase()]||u||"?";
   const [anns,setAnns]=React.useState([]);
   const [reads,setReads]=React.useState([]);
