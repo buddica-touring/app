@@ -43,6 +43,7 @@
   @media(max-width:640px){.cards{grid-template-columns:repeat(3,1fr);gap:6px}.card{padding:9px 8px}.card .v{font-size:16px}.card .lb{font-size:10px}}
   @media print{.hd a,.bar .btn,#panel,.noprint{display:none!important}body{background:#fff}.hd{position:static}}
 </style>
+<script>window.HM_AUTH_CFG={url:'https://ggqugvyskyiblxiycpci.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18',emailDomain:'bt.hdm'};</script><script src="auth-gate.js"></script>
 </head>
 <body>
 <div class="hd"><b>高松店 <span class="y">月次レポート</span></b><a href="./">← アプリTOP</a></div>
@@ -90,8 +91,8 @@ var BT="https://ggqugvyskyiblxiycpci.supabase.co";
 var ANON="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdncXVndnlza3lpYmx4aXljcGNpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMDc3NjksImV4cCI6MjA5MzY4Mzc2OX0.uNhWcBd_Dl5nzemZDQfJ8mQV6iY73MwystGGpTRPC18";
 function tok(){ try{ for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i); if(/^sb-.*-auth-token$/.test(k)){var v=JSON.parse(localStorage.getItem(k)); var t=(v&&(v.access_token||(v.currentSession&&v.currentSession.access_token)))||(Array.isArray(v)&&v[0]); if(t) return t; }}}catch(e){} return null; }
 function H(){ var t=tok(); return {apikey:ANON, Authorization:"Bearer "+(t||ANON)}; }
-async function get(t,qs){ var r=await fetch(BT+"/rest/v1/"+t+"?"+qs,{headers:H()}); if(!r.ok) throw new Error(t+" "+r.status); return r.json(); }
-async function getAll(t,qs){ var out=[],from=0,step=1000; while(true){ var r=await fetch(BT+"/rest/v1/"+t+"?"+qs,{headers:Object.assign({Range:"items="+from+"-"+(from+step-1),"Range-Unit":"items"},H())}); if(!r.ok) throw new Error(t+" "+r.status); var d=await r.json(); out=out.concat(d); if(d.length<step) break; from+=step; if(from>20000) break; } return out; }
+async function get(t,qs){ var r=await HMAuth.fetch(BT+"/rest/v1/"+t+"?"+qs,{headers:H()}); if(!r.ok) throw new Error(t+" "+r.status); return r.json(); }
+async function getAll(t,qs){ var out=[],from=0,step=1000; while(true){ var r=await HMAuth.fetch(BT+"/rest/v1/"+t+"?"+qs,{headers:Object.assign({Range:"items="+from+"-"+(from+step-1),"Range-Unit":"items"},H())}); if(!r.ok) throw new Error(t+" "+r.status); var d=await r.json(); out=out.concat(d); if(d.length<step) break; from+=step; if(from>20000) break; } return out; }
 var yen=function(n){ return "¥"+Math.round(n||0).toLocaleString(); };
 function pctCls(p){ return p>=100?"ok":(p>=70?"mid":"bad"); }
 function pctBadge(p){ return '<span class="pct '+pctCls(p)+'">'+Math.round(p)+'%</span>'; }
@@ -259,7 +260,7 @@ async function saveCfg(){
   for(var m=1;m<=12;m++){var k=curYear()+"-"+("0"+m).slice(-2); if(!targets[k]) delete merged[k];}
   var val={targets:merged, classUnit:classUnit};
   try{
-    var r=await fetch(BT+"/rest/v1/bt_app_settings?on_conflict=key",{method:"POST",headers:Object.assign({"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"},H()),body:JSON.stringify({key:"bt_monthly_report",value:val,updated_at:new Date().toISOString()})});
+    var r=await HMAuth.fetch(BT+"/rest/v1/bt_app_settings?on_conflict=key",{method:"POST",headers:Object.assign({"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"},H()),body:JSON.stringify({key:"bt_monthly_report",value:val,updated_at:new Date().toISOString()})});
     if(!r.ok) throw new Error(await r.text());
     DATA.cfg=val; sm.style.color="#0a7d3c"; sm.textContent="✓ 保存しました"; render(); setTimeout(function(){sm.textContent="";},2000);
   }catch(e){ sm.style.color="#b42318"; sm.textContent="⚠️ 保存失敗："+e.message; }
@@ -277,7 +278,7 @@ async function reload(){
   try{ await loadAll(); render(); }
   catch(e){ document.getElementById("sumBox").innerHTML='<span style="color:#b42318">⚠️ 読み込み失敗：'+esc(e.message)+'<br>BUDDICAアプリでログインしてから開いてください。</span>'; }
 }
-fillYm(); reload();
+fillYm(); HMAuth.require().then(reload);   // ★2026-12-19 侵入対応: スタッフログイン後に読む
 </script>
 </body>
 </html>
