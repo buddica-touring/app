@@ -91,6 +91,15 @@
     }
     return r;
   }
-  window.HMAuth = { require:require_, current:current, headers:headers, fetch:authFetch, key:KEY, url:URL_, storageKey:SKEY,
+  /* supabase-js（createClient）のページ用: クライアントが既にセッションを拾っていればそのまま、
+     無ければログイン画面→得たトークンを setSession で渡す（高松APP 追加・2026-12-19） */
+  async function attach(sb){
+    try{ var g = await sb.auth.getSession(); if(g && g.data && g.data.session) return g.data.session.access_token; }catch(e){}
+    var tok = await require_(); var s = read();
+    var r = await sb.auth.setSession({access_token:tok, refresh_token:(s && s.refresh_token) || ''});
+    if(r && r.error) console.warn('[auth-gate] setSession', r.error.message);
+    return tok;
+  }
+  window.HMAuth = { require:require_, current:current, headers:headers, fetch:authFetch, attach:attach, key:KEY, url:URL_, storageKey:SKEY,
     logout:function(){ try{ localStorage.removeItem(SKEY); }catch(e){} location.reload(); } };
 })();
