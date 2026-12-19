@@ -10,7 +10,7 @@
   var URL_ = C.url, KEY = C.key;
   var REF = (URL_.match(/https:\/\/([a-z0-9]+)\.supabase\.co/) || [])[1];
   var SKEY = C.storageKey || ('sb-' + REF + '-auth-token');
-  var DOM = C.emailDomain || '';   /* 高松APP: ユーザー名(oshita 等)→ oshita@bt.hdm（メインアプリの BT_USER_MAP と同じ規則） */
+  var DOM = C.emailDomain || '';   /* 高松APP: ユーザー名→ ユーザー名@ドメイン（メインアプリと同じ規則） */
   function now(){ return Math.floor(Date.now()/1000); }
   function read(){
     try{
