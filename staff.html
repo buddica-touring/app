@@ -883,10 +883,10 @@ var LIC_MAP={};
 function saLoadLic(d,cb){
   var ids=[];((d&&d.tasks)||[]).forEach(function(x){if(x.resv&&ids.indexOf(x.resv)<0)ids.push(x.resv);});
   if(!ids.length){cb&&cb();return;}
-  var q=ids.map(function(i){return '"'+String(i).replace(/"/g,'')+'"';}).join(',');
-  fetch(SB+"/rest/v1/license_uploads?select=reservation_id,cnt,drivers&reservation_id=in.("+encodeURIComponent(q)+")",{headers:{apikey:ANON,Authorization:"Bearer "+ANON}})
+  /* ★2026-12-20 侵入対応: 表を公開キーで直接読まず、スタッフ印(TOKEN)で照合する lic_up_staff に */
+  fetch(SB+"/rest/v1/rpc/lic_up_staff",{method:"POST",headers:{apikey:ANON,Authorization:"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_token:TOKEN,p_ids:ids.slice(0,300).map(String)})})
    .then(function(r){return r.json();})
-   .then(function(rows){LIC_MAP={};(Array.isArray(rows)?rows:[]).forEach(function(x){LIC_MAP[x.reservation_id]={c:+x.cnt||0,d:+x.drivers||0};});cb&&cb();})
+   .then(function(j){var rows=(j&&j.ok&&j.rows)||[];LIC_MAP={};(Array.isArray(rows)?rows:[]).forEach(function(x){LIC_MAP[x.reservation_id]={c:+x.cnt||0,d:+x.drivers||0};});cb&&cb();})
    .catch(function(){cb&&cb();});
 }
 function saCustUrl(x){if(!x.mypage)return '';return _mypIsHdm(x)?('https://nosh2318.github.io/spk-task/my-tkm.html?t='+encodeURIComponent(x.mypage)+'&staff=1'):('guide/?t='+encodeURIComponent(x.mypage)+'&staff=1');}
