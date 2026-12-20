@@ -96,8 +96,33 @@ a.myp.hdm{background:#0369a1}
 var SB="https://ggqugvyskyiblxiycpci.supabase.co";
 var ANON="sb_publishable_fI8HYYDFn3Soa4kOMbNCAA_oOxGPPKV";
 var STORE="bt";
-var VER="staff-v3.5-bt";
-var TOKEN=new URLSearchParams(location.search).get("t")||"";
+var VER="staff-v3.6-bt";
+/* 2026-12-20 ログイン必須: URLの ?t= は「招待印」。PIN(4桁)でログインすると本当の印を受け取り、この端末に保存（30日で期限切れ・ログアウトで消える） */
+var INVITE=new URLSearchParams(location.search).get("t")||"";
+var TOKEN="";
+var LGK="bt_staff_login";
+(function(){try{var s=JSON.parse(localStorage.getItem(LGK)||"null");if(s&&s.inv===INVITE&&s.tok&&s.exp&&new Date(s.exp)>new Date()){TOKEN=s.tok;}else if(s){localStorage.removeItem(LGK);}}catch(e){}})();
+function spkLogout(){if(!confirm("この端末からログアウトしますか？"))return;try{localStorage.removeItem(LGK);sessionStorage.removeItem("pk_staff_t");}catch(e){}location.reload();}
+function spkShowLogin(msg){
+  var a=document.getElementById("app");if(!a)return;
+  if(!INVITE){a.innerHTML='<div style="padding:40px 20px;text-align:center;font-weight:700">URLが正しくありません。<br>店長から個人URLを受け取ってください。</div>';return;}
+  a.innerHTML='<form id="spkLg" style="max-width:320px;margin:60px auto;padding:24px;background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.08);text-align:center">'
+   +'<div style="font-size:18px;font-weight:800;margin-bottom:6px">スタッフログイン</div>'
+   +'<div style="font-size:12px;color:#64748b;margin-bottom:14px">PIN（4桁）を入れてください<br>この端末では30日間そのまま使えます</div>'
+   +'<input id="spkPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" style="width:100%;box-sizing:border-box;font-size:24px;letter-spacing:10px;text-align:center;padding:10px;border:1.5px solid #cbd5e1;border-radius:10px">'
+   +'<div id="spkLgErr" style="color:#dc2626;font-size:12px;font-weight:700;min-height:18px;margin:8px 0">'+(msg||"")+'</div>'
+   +'<button type="submit" style="width:100%;padding:12px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;font-weight:800">ログイン</button></form>';
+  var f=document.getElementById("spkLg"),pin=document.getElementById("spkPin"),er=document.getElementById("spkLgErr");
+  setTimeout(function(){try{pin.focus();}catch(e){}},50);
+  f.onsubmit=function(ev){ev.preventDefault();var v=(pin.value||"").trim();if(!/^[0-9]{4}$/.test(v)){er.textContent="4桁の数字を入れてください";return;}
+    var b=f.querySelector("button");b.disabled=true;b.textContent="確認中…";
+    fetch("https://ggqugvyskyiblxiycpci.supabase.co/rest/v1/rpc/bt_staff_login",{method:"POST",headers:{"apikey":"sb_publishable_fI8HYYDFn3Soa4kOMbNCAA_oOxGPPKV","Authorization":"Bearer sb_publishable_fI8HYYDFn3Soa4kOMbNCAA_oOxGPPKV","Content-Type":"application/json"},body:JSON.stringify({p_invite:INVITE,p_pin:v})})
+    .then(function(r){return r.json();}).then(function(d){
+      if(d&&d.ok&&d.token){try{localStorage.setItem(LGK,JSON.stringify({inv:INVITE,tok:d.token,exp:d.exp}));}catch(e){}location.reload();return;}
+      var e=d&&d.error,m={wrong_pin:"PINが違います（あと"+((d&&d.left)||0)+"回で停止）",locked:"PINを5回まちがえたため止まっています。店長に連絡してください",invalid_url:"このURLは使えません。新しい個人URLを店長から受け取ってください",no_pin:"PINが未設定です。店長に連絡してください",busy:"混み合っています。少し待ってから試してください"};
+      er.textContent=m[e]||"ログインできませんでした";b.disabled=false;b.textContent="ログイン";pin.value="";
+    }).catch(function(){er.textContent="通信できませんでした";b.disabled=false;b.textContent="ログイン";});};
+}
 // ===== 📊 個別URL利用計測 — BTは別DBのため計測は main DB(共有 staff_url_events) に直接書く =====
 var SUE=(function(){
   var STORE="bt";
@@ -669,7 +694,7 @@ function shell(contentHtml){
     +tab("shift","出勤簿")
     +tab("history","履歴")
     +'</div></div>';
-  h+='<div class="wrap"><div id="content">'+contentHtml+'</div><div class="ver">'+VER+'</div></div>';
+  h+='<div class="wrap"><div id="content">'+contentHtml+'</div><div class="ver">'+VER+' ・ <a href="#" onclick="spkLogout();return false" style="color:inherit">ログアウト</a></div></div>';
   app.innerHTML=h;
 }
 /* タスク：本日以降の日付を横に並べて選ぶ→その日のタスクだけ。種類で絞り込み（札幌と同じ） */
@@ -806,14 +831,15 @@ function renderShift(d){
 }
 
 function load(){
-  if(!TOKEN){showErr("URLが正しくありません（token無し）");return;}
+  if(!TOKEN){spkShowLogin();return;}
   var ctrl=new AbortController();var to=setTimeout(function(){ctrl.abort();},15000);
   fetch(SB+"/rest/v1/rpc/bt_staff_view",{method:"POST",signal:ctrl.signal,
     headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},
     body:JSON.stringify({p_token:TOKEN})})
   .then(function(r){return r.json();})
   .then(function(d){clearTimeout(to);
-    if(!d||d.ok===false){showErr(d&&d.error==="invalid_token"?"このURLは無効です（担当者へ連絡してください）":"読み込みに失敗しました");return;}
+    if(d&&d.ok===false&&d.error==="invalid_token"){try{localStorage.removeItem(LGK);}catch(e){}TOKEN="";spkShowLogin("ログインの期限が切れました。もう一度PINを入れてください");return;}
+    if(!d||d.ok===false){showErr("読み込みに失敗しました");return;}
     /* ★2026-12-13 nosh：同じ人が送迎(PU/BD)と受付を持つ予約は送迎カードだけ出す（受付は兼務・表示だけ） */
     try{var _tl=d.tasks||[];d.tasks=_tl.filter(function(x){if(!x||!x.resv||(x.type!=="出発受付"&&x.type!=="返却受付")||x.done)return true;var pt=x.type==="出発受付"?"PU":"BD";return !_tl.some(function(y){return y&&y.resv===x.resv&&y.type===pt;});});}catch(e){}
     try{CUR_STAFF=(d.staff&&d.staff.name)?d.staff.name:(typeof d.staff==="string"?d.staff:"");}catch(e){}

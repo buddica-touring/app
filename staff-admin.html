@@ -44,9 +44,9 @@ function copy(id){var el=document.getElementById(id);el.select();try{navigator.c
 window.copy=copy;
 
 function render(staff,taskCounts){
-  var h='<div class="wrap"><div class="note">各スタッフの個別URL（ログイン不要・自分の担当タスク＋対応履歴）。コピーして本人に配布してください。</div>';
+  var h='<div class="wrap"><div class="note">各スタッフの個別URL（初回だけPIN4桁でログイン・自分の担当タスク＋対応履歴）。コピーして本人に配布してください。</div>';
   staff.forEach(function(s,i){
-    var tok=s.share_token;var u=urlOf(tok);var id="u"+i;
+    var tok=s.invite_token;var u=urlOf(tok);var id="u"+i;
     var c=taskCounts[s.name]||{t:0};
     var isPt=(s.type==="アルバイト");
     h+='<div class="card"><div class="nm">'+esc(String(s.name).replace(/\s*さん\s*$/,""))+' さん'
@@ -67,9 +67,9 @@ async function fetchOk(path){
 }
 async function load(){
   try{
-    var r=await fetchOk("/rest/v1/bt_staff?select=name,type,share_token,active,sort_order&order=sort_order");
+    var r=await fetchOk("/rest/v1/bt_staff?select=name,type,invite_token,active,sort_order&order=sort_order");
     if(!r.ok){showErr("スタッフ取得に失敗（HTTP "+r.status+"）");return;}
-    var staff=(await r.json()).filter(function(s){return s.active!==false&&s.share_token;});
+    var staff=(await r.json()).filter(function(s){return s.active!==false&&s.invite_token;});
     var counts={};
     try{
       var today=new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);
