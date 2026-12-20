@@ -974,9 +974,10 @@ window.saPay=function(resv,amount,cust){
     if(busy)return; busy=true; draw();
     fetch(SB+"/rest/v1/rpc/bt_complete_onsite_payment",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},
       body:JSON.stringify({p_resv:resv,p_receipt:window._prcv||null,p_method:method,p_token:TOKEN})})
-      .then(function(r){return r.json();})
+      /* 2026-12-20 侵入対応(担当B): HTTPエラー(401/403等)や ok:true 以外を「完了」と誤表示しない */
+      .then(function(r){return r.json().catch(function(){return null;}).then(function(d){if(!r.ok)return {ok:false,error:(d&&(d.error||d.code))||("http_"+r.status)};return d;});})
       .then(function(d){
-        if(!d||d.ok===false){busy=false;alert(d&&d.error==="receipt_required"?"Squareレシート番号を入力してください（現金もSquareで発行したレシートの番号です）":"完了できませんでした（"+((d&&d.error)||"エラー")+"）");step=1;draw();return;}
+        if(!d||d.ok!==true){busy=false;alert(d&&d.error==="receipt_required"?"Squareレシート番号を入力してください（現金もSquareで発行したレシートの番号です）":d&&d.error==="not_your_task"?"自分が担当の予約ではないため完了できません。事務所に連絡してください":"完了できませんでした（"+((d&&d.error)||"エラー")+"）");step=1;draw();return;}
         try{document.body.removeChild(ov);}catch(e){}
         if(window.saCelebrate)saCelebrate();
         setTimeout(load,700);
