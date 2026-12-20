@@ -611,7 +611,7 @@ var SA_INSP_PRE=["exterior","interior","fuel","washer","wiper","oil","coolant","
 function saInspPre(tk){ /* 戻り値 {n,t}／null＝対象の出発予約なし／-1＝読めない */
   if(!tk||!tk.plate||!/^\d{4}-\d{2}-\d{2}$/.test(tk.date||""))return Promise.resolve(null);
   var to=new Date(Date.parse(tk.date+"T00:00:00Z")+7*864e5).toISOString().slice(0,10);
-  return fetch(SB+"/rest/v1/rpc/bt_inspection_targets",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_kind:"pre",p_from:tk.date,p_to:to})})
+  return fetch(SB+"/rest/v1/rpc/bt_staff_insp_targets",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_token:TOKEN,p_kind:"pre",p_from:tk.date,p_to:to})}) /* 2026-12-20 侵入対応: 公開キーだけで読めた bt_inspection_targets → スタッフの入場券付き */
     .then(function(r){if(!r.ok)throw 0;return r.json();})
     .then(function(a){var hit=(a||[]).filter(function(r){return String(r.plate_no||"")===String(tk.plate)&&String(r.start_date||"")>=tk.date;})
       .sort(function(x,y){return String(x.start_date).localeCompare(String(y.start_date))||String(x.start_time||"99").localeCompare(String(y.start_time||"99"));})[0];
@@ -860,7 +860,7 @@ function nudgeLoad(d,st,cb){try{var ids={};(d.tasks||[]).forEach(function(x){if(
   .then(function(){return fetch("https://ckrxttbnawkclshczsia.supabase.co/rest/v1/rpc/mypage_info_get",H).then(function(r){return r.ok?r.json():[];});})
   .then(function(rows){var m={};(Array.isArray(rows)?rows:[]).forEach(function(w){m[w.reservation_id]=w;});MINFO=m;})
   /* ★2026-11-09 nosh「全てのユーザー全店対象・絶対ルール」：マイページの追加分（シート・補償）の支払いも個別URLに出す（OPシートと同じ表） */
-  .then(function(){return fetch(SB+"/rest/v1/rpc/bt_op_mp_flags",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:"{}"}).then(function(r){return r.ok?r.json():[];});})
+  .then(function(){return fetch(SB+"/rest/v1/rpc/bt_staff_mp_flags",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_token:TOKEN})}).then(function(r){return r.ok?r.json():[];});})
   .then(function(rows){(Array.isArray(rows)?rows:[]).forEach(function(w){if(!w||!w.reservation_id||!w.pay_status)return;var o=MINFO[w.reservation_id]||(MINFO[w.reservation_id]={reservation_id:w.reservation_id});o.pay_status=w.pay_status;o.pay_amount=w.pay_amount;});cb();}).catch(function(){cb();});}catch(e){cb();}}
 // ★2026-11-08 お客様がマイページで入れた人数・帰りの便・前日の確認（mypage_info）
 var MINFO={};
