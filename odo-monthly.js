@@ -36,13 +36,15 @@
       var h='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0 6px"><b style="font-size:16px">📏 走行距離（車両別・クラス別・月別）</b>'+
         '<select id="'+elId+'_n" style="font-size:13px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:6px">'+[6,12].map(function(n){return '<option value="'+n+'"'+(n===nM?' selected':'')+'>直近'+n+'か月</option>';}).join("")+'</select>'+
         '<button class="btn" id="'+elId+'_r">🔄 最新に更新</button><span style="font-size:11px;color:#94a3b8">読込 '+new Date(Date.now()).toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"})+'</span></div>'+
-        '<div style="font-size:11px;color:#64748b;margin-bottom:6px;line-height:1.6">3か月後・6か月後・12か月後＝最新km＋月平均×月数。到達の見込み＝リミット（設定がある車）か次の節目（10万km・15万km…）に、今のペースで何か月後に届くか。最新km＝一番新しいメーター（洗車・返却などで入力）。月平均＝直近90日の増え方÷日数×30。月の走行＝月初と月末のメーターの差（記録の間は均等に走ったとみなして按分）。<span style="color:#b45309">途中</span>＝今月など最後の記録までの値。クラス行＝1台あたり平均（記録のある車だけ）。</div>'+
+        '<div style="font-size:11px;color:#64748b;margin-bottom:6px;line-height:1.6">3か月後・6か月後・12か月後＝今日から数えた予想（最新の日から今日までも月平均で走ったとみなす）。到達の見込み＝リミット（設定がある車）か次の節目（10万km・15万km…）に、今のペースで何か月後に届くか。最新km＝一番新しいメーター（洗車・返却などで入力）。月平均＝直近90日の増え方÷日数×30。月の走行＝月初と月末のメーターの差（記録の間は均等に走ったとみなして按分）。<span style="color:#b45309">途中</span>＝今月など最後の記録までの値。クラス行＝1台あたり平均（記録のある車だけ）。</div>'+
         '<div class="fn-tw" style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;min-width:100%"><thead><tr><th '+thl+'>クラス</th><th '+thl+'>車両</th><th '+th+'>最新km</th><th '+th+'>最新の日</th><th '+th+'>月平均</th><th '+th+'>3か月後</th><th '+th+'>6か月後</th><th '+th+'>12か月後</th><th '+th+'>到達の見込み</th>'+months.map(function(M){return '<th '+th+'>'+(M.y!==ty?M.y+"/":"")+M.label+(M.cur?"<br><span style=\"font-weight:400\">途中</span>":"")+'</th>';}).join("")+'</tr></thead><tbody>';
       function avg(a){a=a.filter(function(x){return x!=null;});return a.length?Math.round(a.reduce(function(s,x){return s+x;},0)/a.length):null;}
-      function lim(v){var L=Number(v.limit||0);if(L>Number(v.km||0))return L;var k=Number(v.km||0);return Math.max(100000,Math.ceil((k+1)/50000)*50000);}
+      function lim(v,k){var L=Number(v.limit||0);if(L>k)return L;return Math.max(100000,Math.ceil((k+1)/50000)*50000);}
       function proj(v){if(!v.km||!v.kpm)return '<td '+td+'></td><td '+td+'></td><td '+td+'></td><td '+td+' title="最新kmと月平均がそろうと出ます"><span style="color:#cbd5e1">—</span></td>';
-        var c=[3,6,12].map(function(n){return '<td '+td+'>'+fmt(Math.round(Number(v.km)+Number(v.kpm)*n))+'</td>';}).join("");
-        var L=lim(v),mo=(L-Number(v.km))/Number(v.kpm),base=v.km_date?dn(v.km_date):today,dt=new Date((base+mo*30.4)*DAY),ym=dt.getUTCFullYear()+"/"+(dt.getUTCMonth()+1);
+        // 起点は今日＝最新の記録の日から今日までも同じペースで走ったとみなした推定（古い記録の車で「到達の見込み」が過去の日付にならないように）
+        var est=Number(v.km)+Number(v.kpm)*Math.max(0,today-(v.km_date?dn(v.km_date):today))/30.44;
+        var c=[3,6,12].map(function(n){return '<td '+td+'>'+fmt(Math.round(est+Number(v.kpm)*n))+'</td>';}).join("");
+        var L=lim(v,est),mo=(L-est)/Number(v.kpm),dt=new Date((today+mo*30.44)*DAY),ym=dt.getUTCFullYear()+"/"+(dt.getUTCMonth()+1);
         return c+'<td '+td.replace('text-align:right','text-align:right;color:'+(mo<=6?'#dc2626':'#0f172a'))+' title="'+(v.limit?'リミット（車両マスター）':'リミット未設定のため次の節目')+'">'+(L/1e4)+'万km：あと'+(mo<10?mo.toFixed(1):Math.round(mo))+'か月（'+ym+'頃）</td>';}
       var all=[];
       Object.keys(cls).sort().forEach(function(k){var rs=cls[k];all=all.concat(rs);
