@@ -5144,6 +5144,15 @@ function VehAccPop({v,list,mt,first,onClose}){
         </div>;})}
     </div></div>;
 }
+/* ★2026-12-22 車両マスターに走行距離（最新km・月平均）。値はDB bt_vehicles.odometer_km/odometer_date/km_per_month（距離の記録が入るたびDBトリガーで更新）。
+   月平均＝最新の記録と「その90日前以降で一番古い記録」の差÷日数×30（90日で14日分に満たなければ365日まで広げる） */
+var _vodoP=null;
+function useVOdo(){const[d,setD]=React.useState(null);React.useEffect(()=>{if(!_vodoP)_vodoP=(typeof sbAuthPromise!=="undefined"?sbAuthPromise:Promise.resolve()).then(()=>sb.from("bt_vehicles").select("code,odometer_km:current_mileage,odometer_date,km_per_month")).then(r=>{const m={};((r&&r.data)||[]).forEach(x=>{m[x.code]=x;});return m;}).catch(()=>{_vodoP=null;return {};});_vodoP.then(setD);},[]);return d;}
+function VehOdoBadge({v}){
+  const d=useVOdo();if(!d)return <span style={{fontSize:10,color:"#cbd5e1"}}>…</span>;
+  const x=d[v.code];if(!x||!x.odometer_km)return <span title="走行距離の記録なし（洗車の点検でメーターを入れると出ます）" style={{fontSize:10,color:"#94a3b8",whiteSpace:"nowrap"}}>📏 記録なし</span>;
+  return <span title={"最新 "+Number(x.odometer_km).toLocaleString()+"km（"+(x.odometer_date||"")+"）"+(x.km_per_month?"／月平均 "+Number(x.km_per_month).toLocaleString()+"km（直近90日の増え方÷日数×30）":"／月平均は記録が14日分たまると出ます")} style={{fontSize:10,fontWeight:800,padding:"2px 7px",borderRadius:10,background:"#eff6ff",color:"#1e40af",border:"1px solid #bfdbfe",whiteSpace:"nowrap"}}>📏 {Number(x.odometer_km).toLocaleString()}km{x.odometer_date?" ("+String(x.odometer_date).slice(5).replace("-","/")+")":""}{x.km_per_month?" ・月平均 "+Number(x.km_per_month).toLocaleString()+"km":""}</span>;
+}
 function VehAccBadge({v}){
   const{d,err}=useVAcc();const[open,setOpen]=React.useState(false);
   if(err)return <span title={err} style={{fontSize:10,color:"#b91c1c"}}>事故歴×</span>;
@@ -5338,6 +5347,7 @@ function VehicleManager({vehicles,onVehiclesChange,vehicleClasses,onDeleteVehicl
                   {v.year&&<span style={{fontSize:10,color:"#94a3b8"}}>{v.year}年式</span>}
                   {v.insuranceVeh&&<span style={{fontSize:9,padding:"1px 5px",borderRadius:3,background:"#fef3c7",color:"#d97706",fontWeight:700}}>保険</span>}
                   <VehAccBadge v={v}/>
+                  <VehOdoBadge v={v}/>
                 </div>
               </div>
               <div style={{textAlign:"center",flexShrink:0}}>
@@ -5354,7 +5364,7 @@ function VehicleManager({vehicles,onVehiclesChange,vehicleClasses,onDeleteVehicl
           :<div style={{border:"1px solid #e2e8f0",borderTop:"none",borderRadius:"0 0 8px 8px",overflow:"hidden"}}>
             <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
               <thead><tr style={{background:"#f8fafc"}}>
-                {["クラス","車種名","グレード","ナンバー","定員","年式","稼働","保険","事故歴","月次原価",""].map((h,i)=><th key={i} style={{padding:"6px 10px",textAlign:i>5?"center":"left",fontSize:10,fontWeight:700,color:i===9?"#d97706":"#64748b",borderBottom:"1px solid #e2e8f0"}}>{h}</th>)}
+                {["クラス","車種名","グレード","ナンバー","定員","年式","稼働","保険","事故歴・走行距離","月次原価",""].map((h,i)=><th key={i} style={{padding:"6px 10px",textAlign:i>5?"center":"left",fontSize:10,fontWeight:700,color:i===9?"#d97706":"#64748b",borderBottom:"1px solid #e2e8f0"}}>{h}</th>)}
               </tr></thead>
               <tbody>{g.items.map((v,i)=>{const ks=getKpiStatus(v.code);return<tr key={v.id} style={{background:i%2===0?"#fff":"#fafafa",outline:highlightVehicle===v.code?"2px solid #fbbf24":"none"}}>
                 <td style={{padding:"7px 10px",textAlign:"center"}}><span style={{fontSize:11,fontWeight:900,padding:"2px 8px",borderRadius:6,background:v.type==="AA"?"#fef3c7":"#dbeafe",color:v.type==="AA"?"#92400e":"#1e40af"}}>{v.type}</span></td>
@@ -5365,7 +5375,7 @@ function VehicleManager({vehicles,onVehiclesChange,vehicleClasses,onDeleteVehicl
                 <td style={{padding:"7px 10px",color:"#64748b"}}>{v.year||"-"}</td>
                 <td style={{padding:"7px 10px",textAlign:"center"}}><span style={{fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:4,background:ks.bg,color:ks.color}}>{ks.label}</span></td>
                 <td style={{padding:"7px 10px",textAlign:"center"}}>{v.insuranceVeh?<span style={{fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:4,background:"#fef3c7",color:"#d97706"}}>保険</span>:<span style={{color:"#cbd5e1"}}>-</span>}</td>
-                <td style={{padding:"7px 10px",textAlign:"center"}}><VehAccBadge v={v}/></td>
+                <td style={{padding:"7px 10px",textAlign:"center"}}><VehAccBadge v={v}/><div style={{marginTop:3}}><VehOdoBadge v={v}/></div></td>
                 <td style={{padding:"7px 10px",textAlign:"right"}}>{(()=>{const mc2=Number(v.insuranceAnnual||0)+(v.leaseMonthly||0)+Math.round((v.shakenCost||0)/12)+Math.round((v.tenkenCost||0)/6)+Math.round((v.carTax||0)/12);return mc2>0?<span style={{fontSize:11,fontWeight:700,color:"#d97706"}}>¥{mc2.toLocaleString()}</span>:<span style={{color:"#cbd5e1",fontSize:10}}>-</span>;})()}</td>
                 <td style={{padding:"7px 10px",textAlign:"right",whiteSpace:"nowrap"}}>
                   <button onClick={()=>openEdit(v)} style={{fontSize:10,color:"#2563eb",background:"none",border:"none",cursor:"pointer",marginRight:8,fontWeight:600}}>編集</button>
@@ -7341,9 +7351,8 @@ function BtInspPop({t,d,vehicles,onClose}){
   const saveOdo=async()=>{
     const v=parseInt(String(odoIn||"").replace(/[^0-9]/g,""));
     if(isNaN(v)||v<0){alert("メーターの数字を入れてください");return;}
-    if(kind==="post"&&odo&&odo.start_odo!=null&&v<odo.start_odo&&!window.confirm("出発時（"+Number(odo.start_odo).toLocaleString()+"km）より小さい数字です。このまま保存しますか？"))return;
     setOdoBusy(true);
-    try{const r=await _btOdoSave(t,_sb,vehicles,v,odo||null);if(!r||!r.ok)alert("距離を保存できませんでした："+((r&&r.error)||"")+"\n電波を確認してもう一度押してください");}catch(e){alert("距離を保存できませんでした："+((e&&e.message)||e));}
+    try{const r=await _btOdoSave(t,_sb,vehicles,v,odo||null);if((!r||!r.ok)&&!(r&&r.shown))alert("距離を保存できませんでした："+((r&&r.error)||"")+"\n電波を確認してもう一度押してください");}catch(e){alert("距離を保存できませんでした："+((e&&e.message)||e));}
     setOdoBusy(false);loadOdo();
   };
   const p=row&&row!==-1?btInspProg(row,kind):{n:0,t:its.length};
@@ -25372,7 +25381,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.645-BT";
+const APP_VERSION="v1.0.646-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -28115,11 +28124,17 @@ async function _btOdoSave(_t, sb, vehicles, _v, _c){
   if(!_t||!_t.reservationId||!sb||!(_isWash||_isRet))return {ok:false,error:"対象外"};
   if(!_c){var _cr=await sb.from("bt_reservations").select("start_odo,end_odo").eq("id",_t.reservationId).single();if(_cr&&_cr.error)return {ok:false,error:_cr.error.message};_c=(_cr&&_cr.data)||{};}
   var _fld=_isWash?"start_odo":"end_odo";
+  /* ★2026-12-22 オーナー指示：メーターは減らない＝減る数字は保存しない／0の打ち過ぎ等（前回から5,000km超）は確認を出す（DB側 a4_bt_odo_guard でも同じく止める） */
+  var _vcur=0;try{var _vv0=vehicles&&_t.assignedVehicle?vehicles.find(function(x){return x.code===_t.assignedVehicle;}):null;_vcur=Number((_vv0&&_vv0.current_mileage)||0);}catch(_e0){}
+  if(_isRet&&_c.start_odo!=null&&_v<Number(_c.start_odo)){alert("⚠️ 出発時（"+Number(_c.start_odo).toLocaleString()+"km）より小さい数字です。\nメーターは減らないので保存できません。数字を確かめてください。");return {ok:false,shown:true,error:"小さい数字"};}
+  if(_c[_fld]==null&&_vcur>0&&_v<_vcur&&!(_isRet&&_c.start_odo!=null)){alert("⚠️ 前回（"+_vcur.toLocaleString()+"km）より小さい数字です。\nメーターは減らないので保存できません。数字を確かめてください。");return {ok:false,shown:true,error:"小さい数字"};}
+  var _pref=Math.max(_vcur,(_isRet&&_c.start_odo!=null)?Number(_c.start_odo):0);
+  if(_pref>0&&_v-_pref>5000&&!window.confirm("⚠️ 前回（"+_pref.toLocaleString()+"km）から "+(_v-_pref).toLocaleString()+"km 増えています。\n0の打ち過ぎなど打ち間違いではありませんか？\n\n入力："+_v.toLocaleString()+"km\nこのまま保存しますか？"))return {ok:false,shown:true,error:"取り消し"};
   var _s=_isWash?_v:_c.start_odo,_e=_isRet?_v:_c.end_odo;
   var _dk=(_s!=null&&_e!=null&&_e>=_s)?(_e-_s):null;
   var _p={};_p[_fld]=_v;_p[_isWash?"start_odo_at":"end_odo_at"]=new Date().toISOString();_p.driven_km=_dk;
   var _ur=await sb.from("bt_reservations").update(_p).eq("id",_t.reservationId);
-  if(_ur&&_ur.error)return {ok:false,error:_ur.error.message};
+  if(_ur&&_ur.error){alert("⚠️ 距離を保存できませんでした："+_ur.error.message);return {ok:false,shown:true,error:_ur.error.message};}
   if(_isRet&&_t.assignedVehicle&&vehicles){var _vv=vehicles.find(function(x){return x.code===_t.assignedVehicle;});if(_vv&&(_vv.current_mileage||0)<_v&&(!_vv.current_mileage||_v-_vv.current_mileage<=5000)){/* 5,000km以上の飛びは入力ミス扱い（DBトリガーと同じ） */try{await sb.from("bt_vehicles").update({current_mileage:_v}).eq("code",_t.assignedVehicle);}catch(_e2){}}}
   try{window.dispatchEvent(new CustomEvent("bt-odo-changed",{detail:_t.reservationId}));}catch(_e4){}
   return {ok:true,dk:_dk};
