@@ -588,15 +588,18 @@ window.saOdo=function(tid,isWash){
   if(inp===null||String(inp).trim()==="")return;
   var v=parseInt(String(inp).replace(/[^0-9]/g,""),10);
   if(isNaN(v)||v<0){alert("数字を入力してください");return;}
-  fetch(SB+"/rest/v1/rpc/bt_staff_odo",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_token:TOKEN,p_task_id:tid,p_value:v})})
+  /* ★2026-12-22 減る数字はDBで止める／前回から5,000km超は確認してから保存（p_force） */
+  var _send=function(force){fetch(SB+"/rest/v1/rpc/bt_staff_odo",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_token:TOKEN,p_task_id:tid,p_value:v,p_force:!!force})})
     .then(function(r){return r.json();})
     .then(function(d){
-      if(!d||d.ok===false){alert("⚠️ 距離を登録できませんでした（"+((d&&d.error)||"エラー")+"）");return;}
+      if(d&&d.ok===false&&d.error==="jump"){if(confirm("⚠️ 前回（"+Number(d.prev).toLocaleString()+"km）から "+(v-Number(d.prev)).toLocaleString()+"km 増えています。\n0の打ち過ぎなど打ち間違いではありませんか？\n\n入力："+v.toLocaleString()+"km\nこのまま保存しますか？"))_send(true);return;}
+      if(!d||d.ok===false||d.message){alert("⚠️ 距離を登録できませんでした（"+((d&&(d.error||d.message))||"エラー")+"）");return;}
       /* 同じ予約の全タスク（出発/返却）に反映してから再描画 */
       var arr=(LASTD&&LASTD.tasks)||[];arr.forEach(function(x){if(x.resv===tk.resv){x.start_odo=d.start_odo;x.end_odo=d.end_odo;x.driven_km=d.driven_km;}});
       if(LASTD)render(LASTD);
     })
-    .catch(function(){alert("⚠️ 通信エラー。電波を確認してください");});
+    .catch(function(){alert("⚠️ 通信エラー。電波を確認してください");});};
+  _send(false);
 };
 /* ★2026-10-23 3店統一（オーナー確定）：🔧点検はこのページの中で開く（別タブにしない）／洗車は出発前点検 全項目チェックまで完了不可 */
 window.saInspOpen=function(u){
