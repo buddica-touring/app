@@ -23,7 +23,7 @@
     Promise.resolve().then(fetchFn).then(function(d){
       if(!d||!d.vehicles)throw new Error("読めませんでした");
       var now=new Date(Date.now()+9*36e5),ty=now.getUTCFullYear(),tm=now.getUTCMonth(),today=Date.UTC(ty,tm,now.getUTCDate())/DAY;
-      var months=[];for(var i=nM-1;i>=0;i--){var y=ty,m=tm-i;while(m<0){m+=12;y--;}months.push({y:y,m:m,s:ymStart(y,m),e:ymStart(m===11?y+1:y,(m+1)%12),cur:i===0,label:(m+1)+"月"});}
+      var months=[];for(var i=nM-1;i>=0;i--){var y=ty,m=tm-i;while(m<0){m+=12;y--;}months.push({y:y,m:m,s:ymStart(y,m),e:ymStart(m===11?y+1:y,(m+1)%12),cur:i===0,label:y+"/"+(m+1)+"月"});}
       var P={};(d.points||[]).forEach(function(p){(P[p[0]]=P[p[0]]||[]).push(p);});
       var vs=(d.vehicles||[]).filter(function(v){return v.active!==false&&String(v.type||"")!=="送迎";});
       var rows=vs.map(function(v){var s=series(P[v.code]||[]);var last=s.length?s[s.length-1]:null;
@@ -48,7 +48,7 @@
       Object.keys(cls).sort().forEach(function(k){var rs=cls[k];all=all.concat(rs);
         h+='<tr style="background:#eff6ff;font-weight:800"><td style="padding:5px 8px;border-bottom:1px solid #dbeafe">'+esc(k)+'</td><td style="padding:5px 8px;border-bottom:1px solid #dbeafe;color:#475569">クラス平均（'+rs.length+'台）</td><td '+td+'></td><td '+td+'></td><td '+td+'>'+fmt(avg(rs.map(function(r){return r.v.kpm;})))+'</td><td '+td+'></td><td '+td+'></td><td '+td+'></td><td '+td+'></td>'+
           months.map(function(M,i){return '<td '+td+'>'+fmt(avg(rs.map(function(r){return r.mk[i]&&!r.mk[i].part?r.mk[i].km:(r.mk[i]&&M.cur?r.mk[i].km:null);})))+'</td>';}).join("")+'</tr>';
-        rs.forEach(function(r){var v=r.v,kd=v.km_date?String(v.km_date).slice(5).replace("-","/"):"",old=v.km_date&&(today-dn(v.km_date))>14;
+        rs.forEach(function(r){var v=r.v,kd=v.km_date?String(v.km_date).slice(0,10).replace(/-/g,"/"):"",old=v.km_date&&(today-dn(v.km_date))>14;
           h+='<tr><td style="padding:5px 8px;border-bottom:1px solid #f1f5f9"></td><td style="padding:5px 8px;border-bottom:1px solid #f1f5f9;white-space:nowrap">'+esc(v.name||v.code)+' <span style="color:#94a3b8;font-size:11px">'+esc(v.plate||"")+'</span></td>'+
             '<td '+td+'><b>'+(v.km?fmt(v.km):'<span style="color:#cbd5e1">記録なし</span>')+'</b></td><td '+td.replace('text-align:right','text-align:right;color:'+(old?'#dc2626':'#64748b'))+' title="'+(old?'14日以上メーターの記録がありません':'')+'">'+kd+'</td><td '+td+'>'+(v.kpm?fmt(v.kpm):'<span style="color:#cbd5e1" title="記録が14日分たまると出ます">—</span>')+'</td>'+proj(v)+
             r.mk.map(function(x){return '<td '+td+'>'+(x==null?'<span style="color:#e2e8f0">—</span>':fmt(x.km)+(x.part?'<span style="color:#b45309;font-size:10px"> 途中</span>':''))+'</td>';}).join("")+'</tr>';});

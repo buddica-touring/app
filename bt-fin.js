@@ -132,7 +132,7 @@ window.FIN=(function(){
   // 今の距離の下に出どころ（返却メーターの日付など）、1年後の下にその車の年間ペース
   function odoTds(code){const c=FV&&FV.odo&&FV.odo[code], km=x=>x==null?'—':Math.round(x).toLocaleString()+' km';
     if(!c||c.odo==null)return '<td>—</td><td>—</td><td>—</td>';
-    const md=t=>{const d=new Date(t+9*3600e3);return (d.getUTCMonth()+1)+'/'+d.getUTCDate();};
+    const md=t=>{const d=new Date(t+9*3600e3);return d.getUTCFullYear()+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate();};
     const src=c.odoSrc?(c.odoSrc.k==="ret"?(c.odoSrc.t?md(c.odoSrc.t)+' 返却':'返却メーター'):c.odoSrc.k==="man"?(c.odoSrc.t?md(c.odoSrc.t)+' 手入力':'手入力'):'車両マスター'):'';
     // メーターの記録に異常（出発が前回の返却より小さい・返却が前回と合わない）がある車は、予想を出さず「異常値のため測定不能」（オーナー指示 2026-12-04）。記録を直せば次に開いた時に予想が出る
     const today=todayStr(), bad=(FV.ores[code]||[]).filter(r=>String(r.start_date)<=today&&(r._bad||r._odoBad)).sort((a,b)=>String(a.start_date).localeCompare(String(b.start_date)));
