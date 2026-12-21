@@ -51,7 +51,7 @@ window.FIN=(function(){
     const body=$("finFleet"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
     // 走行距離＝車両カルテ（vehicle-life.js）と同じ計算を使う：今の距離＝車両マスターと返却メーターの大きい方、1年後・2年後＝その車の実績の月間ペース×12・24か月（オーナー指示 2026-12-04）。開くたびに読み直す
-    try{const [V,,A]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null,loadAcc()]);FV=V;FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};FV.ores=(typeof VL!=="undefined"&&VL._S&&VL._S.res)||{};FV.acc=A;renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
+    try{const [V,,A]=await Promise.all([loadVehicles(),typeof VL!=="undefined"&&VL.load?VL.load(true).catch(e=>{console.warn("[FIN] 走行距離",e&&e.message);}):null,loadAcc()]);FV=V;FV.kpm={};try{const kr=await sb.from("bt_vehicles").select("code,km_per_month");((kr&&kr.data)||[]).forEach(x=>{if(x.km_per_month)FV.kpm[x.code]=x.km_per_month;});}catch(_e){}FV.odo=(typeof VL!=="undefined"&&VL._S&&VL._S.calc)||{};FV.ores=(typeof VL!=="undefined"&&VL._S&&VL._S.res)||{};FV.acc=A;renderFleet();}catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
   // 事故歴バッジ（オーナー指示 2026-12-08「ここにも事故バッジ」＝APP 車両マスター v1.0.625 と同じ記録）。
   // 出どころ＝「事故対応」タブと同じ読取専用の関数 bt_accident_board（ログインなし・本文/予約番号/お客様名は返さない）。読むだけ・書き込みなし。失敗しても車両リストは出す
@@ -131,7 +131,8 @@ window.FIN=(function(){
   // 走行距離の3列（今・1年後・2年後）。予想は実績から＝その車のメーター記録の月間ペース（記録3か月未満の車は出さない）（オーナー指示 2026-12-04「実績から計測試算すべき」）
   // 今の距離の下に出どころ（返却メーターの日付など）、1年後の下にその車の年間ペース
   // 月平均の列（nosh 2026-12-22「どこに月平均があるの」→今の右に独立した列で出す）
-  function odoTds(code){const s=odoTds0(code),i=s.indexOf('</td>')+5;const k=_mk;const m=k?'<td><b>'+Math.round(k).toLocaleString()+' km</b><br><small>10/1以降の実績</small></td>':(s.indexOf('fn-odo-ng')>=0?'<td class="fn-odo-ng">測定不能</td>':'<td class="fn-odo-wait">データ蓄積中</td>');return s.slice(0,i)+m+s.slice(i);}
+  function odoTds(code){const s=odoTds0(code),i=s.indexOf('</td>')+5;// 月平均＝車両マスター（bt_vehicles.km_per_month、メーターが入るたびDBで再計算・直近90日）。那覇・札幌・月別表と同じ値。無い車だけ従来の10/1以降のペース
+    const kd=FV&&FV.kpm&&FV.kpm[code],k=kd||_mk;const m=k?'<td><b>'+Math.round(k).toLocaleString()+' km</b><br><small>'+(kd?'直近90日の実績':'10/1以降の実績')+'</small></td>':(s.indexOf('fn-odo-ng')>=0?'<td class="fn-odo-ng">測定不能</td>':'<td class="fn-odo-wait">データ蓄積中</td>');return s.slice(0,i)+m+s.slice(i);}
   function odoTds0(code){_mk=null;const c=FV&&FV.odo&&FV.odo[code], km=x=>x==null?'—':Math.round(x).toLocaleString()+' km';
     if(!c||c.odo==null)return '<td>—</td><td>—</td><td>—</td>';
     const md=t=>{const d=new Date(t+9*3600e3);return d.getUTCFullYear()+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate();};
