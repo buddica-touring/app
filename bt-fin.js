@@ -46,7 +46,7 @@ window.FIN=(function(){
   const isAct=(V,ym,code)=>{const m=V.K[ym];return !(m&&m[code]===false);};
 
   // ===== ② 車両リスト =====
-  let FV=null;
+  let FV=null, _mk=null;
   async function showFleet(){
     const body=$("finFleet"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
@@ -117,9 +117,9 @@ window.FIN=(function(){
     // 1台ずつ（ブランド別 → クラス別）
     ["BUDDICA","HDM"].forEach(b=>{const l=list.filter(v=>normBrand(v.brand)===b); if(!l.length)return; const a=l.filter(act).length;
       h+='<div class="fn-bh" style="background:'+BRC[b]+'">'+BRL[b]+' <small>計 '+l.length+'台（稼働 '+a+' ／ 未稼働 '+(l.length-a)+'）・維持コスト/月 '+yen(l.reduce((s,v)=>s+monthlyOf(v),0))+'</small></div>';
-      h+='<div class="fn-tw"><table class="fn-t fn-veh"><thead><tr><th>クラス</th><th>車種名</th><th>状態</th><th>走行距離<small>（今）</small></th><th>1年後<small>（実績から予想）</small></th><th>2年後<small>（実績から予想）</small></th>'+COST.map(([,l,u])=>'<th>'+l+'<small>（'+u+'）</small></th>').join('')+'<th>月額計</th><th>年額計</th></tr></thead><tbody>';
+      h+='<div class="fn-tw"><table class="fn-t fn-veh"><thead><tr><th>クラス</th><th>車種名</th><th>状態</th><th>走行距離<small>（今）</small></th><th>月平均<small>（1台）</small></th><th>1年後<small>（実績から予想）</small></th><th>2年後<small>（実績から予想）</small></th>'+COST.map(([,l,u])=>'<th>'+l+'<small>（'+u+'）</small></th>').join('')+'<th>月額計</th><th>年額計</th></tr></thead><tbody>';
       FV.classes.forEach(c=>{const g=l.filter(v=>v.type===c.id); if(!g.length)return; const ga=g.filter(act).length;
-        h+='<tr class="cg"><th colspan="12">'+esc(c.id)+' '+esc(c.name)+' <small>'+g.length+'台（稼働 '+ga+' ／ 未稼働 '+(g.length-ga)+'）</small></th></tr>';
+        h+='<tr class="cg"><th colspan="13">'+esc(c.id)+' '+esc(c.name)+' <small>'+g.length+'台（稼働 '+ga+' ／ 未稼働 '+(g.length-ga)+'）</small></th></tr>';
         g.forEach(v=>{const on=act(v),m=monthlyOf(v);
           h+='<tr><td>'+esc(v.type)+'</td><td class="nm">'+esc(v.name||v.code)+(v.plate_no?' <small>'+esc(v.plate_no)+'</small>':'')+accBadge(v.code)+'</td><td><span class="fn-st '+(on?'on':'off')+'">'+(on?'稼働':'未稼働')+'</span></td>'+odoTds(v.code)
             +COST.map(([k])=>'<td>'+(CAN_EDIT?'<input class="fn-in" inputmode="numeric" data-vc="'+esc(v.code)+'" data-col="'+k+'" value="'+(+v[k]?num(v[k]):'')+'" placeholder="0">':(+v[k]?num(v[k]):'<span class="z">0</span>'))+'</td>').join('')
@@ -130,7 +130,9 @@ window.FIN=(function(){
   }
   // 走行距離の3列（今・1年後・2年後）。予想は実績から＝その車のメーター記録の月間ペース（記録3か月未満の車は出さない）（オーナー指示 2026-12-04「実績から計測試算すべき」）
   // 今の距離の下に出どころ（返却メーターの日付など）、1年後の下にその車の年間ペース
-  function odoTds(code){const c=FV&&FV.odo&&FV.odo[code], km=x=>x==null?'—':Math.round(x).toLocaleString()+' km';
+  // 月平均の列（nosh 2026-12-22「どこに月平均があるの」→今の右に独立した列で出す）
+  function odoTds(code){const s=odoTds0(code),i=s.indexOf('</td>')+5;const k=_mk;const m=k?'<td><b>'+Math.round(k).toLocaleString()+' km</b><br><small>10/1以降の実績</small></td>':(s.indexOf('fn-odo-ng')>=0?'<td class="fn-odo-ng">測定不能</td>':'<td class="fn-odo-wait">データ蓄積中</td>');return s.slice(0,i)+m+s.slice(i);}
+  function odoTds0(code){_mk=null;const c=FV&&FV.odo&&FV.odo[code], km=x=>x==null?'—':Math.round(x).toLocaleString()+' km';
     if(!c||c.odo==null)return '<td>—</td><td>—</td><td>—</td>';
     const md=t=>{const d=new Date(t+9*3600e3);return d.getUTCFullYear()+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate();};
     const src=c.odoSrc?(c.odoSrc.k==="ret"?(c.odoSrc.t?md(c.odoSrc.t)+' 返却':'返却メーター'):c.odoSrc.k==="man"?(c.odoSrc.t?md(c.odoSrc.t)+' 手入力':'手入力'):'車両マスター'):'';
@@ -150,7 +152,7 @@ window.FIN=(function(){
       if(r.end_odo!=null&&eo>0&&String(r.end_date)<=today&&(hi==null||eo>hi)){hi=eo;hiT=T(r.end_date);}});
     const mons=lo!=null&&hi!=null&&hi>lo&&hiT>loT?(hiT-loT)/864e5/30.44:0, odo1='<td>'+km(c.odo)+(src?'<br><small>'+esc(src)+'</small>':'')+'</td>';
     if(mons<3){const w='<td class="fn-odo-wait">データ蓄積中<br><small>'+(loT!=null?md(loT)+'〜 '+(Math.floor(mons*10)/10)+'か月分（3か月で表示）':'メーター記録なし')+'</small></td>';return odo1+w+w;}
-    const mk=(hi-lo)/mons, f=y=>km(c.odo+mk*12*y);
+    const mk=(hi-lo)/mons, f=y=>km(c.odo+mk*12*y);_mk=mk;
     return odo1+'<td>'+f(1)+'<br><small>年 '+Math.round(mk*12).toLocaleString()+' km（'+md(loT)+'〜 '+(Math.floor(mons*10)/10)+'か月分）</small></td><td>'+f(2)+'</td>';}
   // 1台の1項目だけ書く（他の列・他の車は送らない）
   document.addEventListener("change",async ev=>{
