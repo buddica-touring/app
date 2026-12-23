@@ -107,7 +107,11 @@ input[type="file"]{display:none}
 <script>
 // ★ データ格納先未接続（検討中）
 // SUPABASE_URL / BUCKET は格納先確定後に設定する
-var STORAGE_ENABLED = false; // false = 未接続モード
+var STORAGE_ENABLED = true; // ★2026-12-23 保存先＝ガイド画面と同じ（GAS→Drive BUDDICA・記録＝lic_up_mark）
+var GAS_LICENSE_URL = 'https://script.google.com/macros/s/AKfycbycpzE1RIu2LbIlYVeRYcXxfIgfDhY5y1Vtdh1Rj69S9uZEnmqFMDBHqq3y6pHS70_t7A/exec';
+function getAuthToken(){ try{ var v=localStorage.getItem('sb-ggqugvyskyiblxiycpci-auth-token'); if(!v)return null; var d=JSON.parse(v); return d.access_token||null; }catch(e){ return null; } }
+function authHeader(){ return 'Bearer ' + (getAuthToken() || SUPABASE_KEY); }
+function toB64(f){ return new Promise(function(res, rej){ var rd = new FileReader(); rd.onload = function(){ res(String(rd.result).split(',')[1]); }; rd.onerror = rej; rd.readAsDataURL(f); }); }
 
 var SUPABASE_URL = 'https://ggqugvyskyiblxiycpci.supabase.co';
 var SUPABASE_KEY = 'sb_publishable_fI8HYYDFn3Soa4kOMbNCAA_oOxGPPKV';
@@ -288,84 +292,67 @@ async function uploadAll() {
   var uploaded = [];
   var errors = [];
 
+  // ★2026-12-23 マイページの印（URL の t、無ければログイン中のスタッフ権限で予約から引く）。保存GASは印が予約と合わないと受けない
+  var tk = (new URLSearchParams(location.search).get('t') || '').trim();
+  if (!tk) {
+    try {
+      var tr = await fetch(SUPABASE_URL + '/rest/v1/bt_reservations?select=id,mypage_token&id=eq.' + encodeURIComponent(resId), { headers: { 'apikey': SUPABASE_KEY, 'Authorization': authHeader() } });
+      var tj = tr.ok ? await tr.json() : [];
+      if (tj && tj[0] && tj[0].mypage_token) tk = String(tj[0].mypage_token);
+    } catch (e) { console.error('token lookup error:', e); }
+  }
+  if (!tk) {
+    st.className = 'status error';
+    st.textContent = 'エラー: 予約が見つかりません（予約番号・ログインを確認してください）';
+    btn.disabled = false; btn.textContent = 'アップロード'; prog.className = 'progress';
+    return;
+  }
+
   for (var i = 0; i < toUpload.length; i++) {
     var f = toUpload[i];
-    var ext = f.file.name.split('.').pop().toLowerCase();
-    var ts = Date.now();
-    var fileName = f.label + '_' + ts + '.' + ext;
-    var path = resId + '/' + fileName;
-
     st.textContent = 'アップロード中... ' + (i + 1) + '/' + toUpload.length;
     progInner.style.width = (5 + ((i + 1) / toUpload.length) * 90) + '%';
-
     try {
-      var resp = await fetch(SUPABASE_URL + '/storage/v1/object/' + BUCKET + '/' + path, {
-        method: 'POST',
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': 'Bearer ' + SUPABASE_KEY,
-          'Content-Type': f.file.type || 'application/octet-stream',
-          'x-upsert': 'true'
-        },
-        body: f.file
-      });
-
-      if (resp.ok) {
-        uploaded.push(f.label);
-      } else {
-        var errText = await resp.text();
-        errors.push(f.label + ': ' + resp.status);
-        console.error('Upload error:', f.label, resp.status, errText);
+      var mt = f.file.type || 'image/jpeg';
+      var ext = mt === 'application/pdf' ? 'pdf' : (mt === 'image/png' ? 'png' : 'jpg');
+      var b64 = await toB64(f.file);
+      var body = JSON.stringify({ store: 'bt', resId: resId, tk: tk, custName: custName, label: f.label, fileName: 'license_' + f.label + '_' + Date.now() + '.' + ext, mime: mt, b64: b64 });
+      var ok = false, lastErr = '';
+      for (var a = 0; a < 3 && !ok; a++) {
+        if (a > 0) await new Promise(function(r){ setTimeout(r, 800 * a); });
+        try {
+          var resp = await fetch(GAS_LICENSE_URL, { method: 'POST', body: body });
+          var jr = {}; try { jr = await resp.json(); } catch (e3) {}
+          if (resp.ok && jr.ok) ok = true; else lastErr = jr.error || resp.status;
+        } catch (e2) { lastErr = e2.message; }
       }
+      if (ok) uploaded.push(f.label); else errors.push(f.label + ': ' + lastErr);
     } catch (e) {
       errors.push(f.label + ': ' + e.message);
     }
   }
 
-  // 氏名を info.txt として保存
   if (uploaded.length > 0) {
-    try {
-      var infoPath = resId + '/info_' + custName.replace(/[\/\\]/g, '_') + '.txt';
-      await fetch(SUPABASE_URL + '/storage/v1/object/' + BUCKET + '/' + encodeURI(infoPath), {
-        method: 'POST',
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': 'Bearer ' + SUPABASE_KEY,
-          'Content-Type': 'text/plain',
-          'x-upsert': 'true'
-        },
-        body: custName + '\n' + resId + '\n' + new Date().toISOString()
-      });
-    } catch (e) { console.log('info save skip:', e); }
-
-    // ★ 都道府県を bt_reservations に保存（格納先確定後に有効化）
     var pref = document.getElementById('prefSelect').value;
     if (pref) {
       try {
         await fetch(SUPABASE_URL + '/rest/v1/bt_reservations?id=eq.' + encodeURIComponent(resId), {
           method: 'PATCH',
-          headers: {
-            'apikey': SUPABASE_KEY,
-            'Authorization': 'Bearer ' + SUPABASE_KEY,
-            'Content-Type': 'application/json'
-          },
+          headers: { 'apikey': SUPABASE_KEY, 'Authorization': authHeader(), 'Content-Type': 'application/json' },
           body: JSON.stringify({ prefecture: pref })
         });
       } catch (e) { console.log('pref save skip:', e); }
     }
-    // ★ 2026-07-21: 免許証アップ完了印を license_uploads に記録（免許証チェックリストの完了判定に使用）
+    // 記録＝ガイド画面と同じ lic_up_mark（枚数・人数は積み上げ・last_at 更新→自動チェックが読み直す）
     try {
-      await fetch(SUPABASE_URL + '/rest/v1/license_uploads?on_conflict=reservation_id', {
+      var mr = await fetch(SUPABASE_URL + '/rest/v1/rpc/lic_up_mark', {
         method: 'POST',
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': 'Bearer ' + SUPABASE_KEY,
-          'Content-Type': 'application/json',
-          'Prefer': 'resolution=merge-duplicates,return=minimal'
-        },
-        body: JSON.stringify({ reservation_id: resId, store: 'bt', cnt: uploaded.length, drivers: persons.length, last_at: new Date().toISOString() })
+        headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_token: tk, p_add_cnt: uploaded.length, p_add_drivers: Math.max(1, persons.length) })
       });
-    } catch (e) { console.log('license_uploads mark skip:', e); }
+      var mj = {}; try { mj = await mr.json(); } catch (e4) {}
+      if (!mr.ok || !mj.ok) console.error('lic_up_mark FAILED:', mr.status, mj && mj.error);
+    } catch (e) { console.error('lic_up_mark error:', e); }
   }
 
   progInner.style.width = '100%';
