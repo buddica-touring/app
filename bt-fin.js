@@ -105,7 +105,7 @@ window.FIN=(function(){
     // 維持コスト
     h+='<div class="fn-h">維持コスト</div><div class="fn-tw"><table class="fn-t fn-cost"><thead><tr><th></th><th>リース</th><th>保険</th><th>車検</th><th>点検</th><th>月間</th><th>年間</th></tr></thead><tbody>'
       +[["稼働車（"+tot.a+"台）",cAct,mAct],["全車（"+tot.n+"台）",cAll,mAll]].map(([l,c,m])=>'<tr><th>'+l+'</th><td>'+yen(c.lease)+'</td><td>'+yen(c.ins)+'</td><td>'+yen(c.shaken)+'</td><td>'+yen(c.tenken)+'</td><td class="b">'+yen(m)+'</td><td class="b">'+yen(m*12)+'</td></tr>').join('')
-      +'</tbody></table></div><div class="fn-note">月間＝リース＋保険＋車検予算÷12＋点検予算÷6。PL のリース料・保険料・車検・点検は、この計算を月ごとの稼働車で出しています。</div>';
+      +'</tbody></table></div><div class="fn-note">月間＝リース＋保険＋車検予算÷12＋点検予算÷6。PL のリース料・保険料は、この計算を月ごとの稼働車で出しています。PL の車検・点検は予算ではなく実費（配車表の車検・半年点検の枠の「確定金額」）です。</div>';
     // クラス別台数
     const used=FV.classes.filter(c=>list.some(v=>v.type===c.id));
     h+='<div class="fn-h">クラス別</div><div class="fn-tw"><table class="fn-t"><thead><tr><th>クラス</th><th>BUDDICA</th><th>HANDYMAN</th><th>計</th><th>稼働</th><th>未稼働</th><th>維持コスト/月</th></tr></thead><tbody>'
@@ -209,14 +209,16 @@ window.FIN=(function(){
 
   // ===== ④ PL =====
   // 行：[科目, 種類, 会計の科目]。種類 auto＝自動のみ（手入力なし）／mix＝会計・カードの集計＋手入力／man＝手入力のみ（空欄＝未入力）／calc＝計算行
-  //   車検・点検・保険・リースは②の車両リストの数字（その月の稼働車）。会計の「車検費・点検費・保険料」は②と重なるので足さない（店舗支出タブには出る）
+  //   保険・リースは②の車両リストの数字（その月の稼働車）。
+  //   車検・点検は実費（オーナー指示 2026-12-23「実費で入力される仕組みにして 一旦全て削除 APPから取得できる仕組みを」）：
+  //   配車表のメンテ枠（車検／半年点検）の「確定金額」を枠の開始日の月で合計＋会計の車検費・点検費。車両マスタの車検予算・点検予算は PL に使わない
   const PL=[
     ["売上高","auto"],["売上原価","man"],["粗利","calc"],
     ["給与手当","mix",["給与手当"]],["賞与","man"],["賞与引当金繰入額","man"],["業務委託費（内部）","man"],["業務委託費（外部）","man"],
     ["法定福利費","man"],["福利厚生費","man"],["外注費","mix",["外注費"]],["旅費交通費","mix",["旅費交通費"]],["調査費","man"],["通信費","mix",["通信費"]],
     ["交際費","man"],["会議費","man"],["減価償却費","man"],["地代家賃","mix",["駐車場代"]],["水道光熱費","mix",["水道光熱費"]],["広告宣伝費","mix",["広告宣伝費"]],
     ["消耗品費","mix",["消耗品費"]],["燃料費","mix",["燃料費"]],["支払手数料","auto",["支払手数料"]],["広告運用","adop"],["租税公課","mix",["租税公課"]],["諸会費","man"],["新聞図書費","man"],["教育研修費","man"],
-    ["リース料","veh","lease"],["保険料","veh","ins",["保険料"]],["車検","veh","shaken",["車検費"]],["点検","veh","tenken",["点検費"]],
+    ["リース料","veh","lease"],["保険料","veh","ins",["保険料"]],["車検","mnt","shaken",["車検費"]],["点検","mnt","tenken",["点検費"]],
     ["整備費用","mix",["車両整備費","修理費"]],["雑費","mix",["雑費","その他"]],
     ["販管費合計","calc"],["営業利益","calc"]];
   const PL_FIXED=new Set(["給与手当","賞与","賞与引当金繰入額","業務委託費（内部）","業務委託費（外部）",
@@ -275,9 +277,10 @@ window.FIN=(function(){
   const plCostBadge=group=>'<span class="fn-cost-badge '+group+'">'+PL_COST_GROUPS[group]+'</span>';
   // 会計・カードは全科目を PL に入れる（オーナー指示 2026-11-20「カードコストがPL内に全て格納するのが前提。科目で例外があれば別枠で表示し解消確認できるように」）
   //   科目→PL行の割当は下の PL 定義から作る。割当のない科目は雑費に入れ、PL の下の「会計・カードの照合」に例外として出す
-  const CAT2PL={}; PL.forEach(([a,k,x,y])=>{if(k==="mix"||(k==="auto"&&a==="支払手数料"))(x||[]).forEach(c=>CAT2PL[c]=a);if(k==="veh")(y||[]).forEach(c=>CAT2PL[c]=a);});
+  const CAT2PL={}; PL.forEach(([a,k,x,y])=>{if(k==="mix"||(k==="auto"&&a==="支払手数料"))(x||[]).forEach(c=>CAT2PL[c]=a);if(k==="veh"||k==="mnt")(y||[]).forEach(c=>CAT2PL[c]=a);});
   const unmapped=D=>Object.keys(D.A).filter(c=>!CAT2PL[c]);
-  const OVERLAP={"車検費":"車検","点検費":"点検","保険料":"保険料"};   // 車両リストの金額と同じ行に入る科目＝二重になっていないか確認する
+  const OVERLAP={"車検費":"車検","点検費":"点検","保険料":"保険料"};   // 車両リスト／配車表の確定金額と同じ行に入る科目＝二重になっていないか確認する
+  const OVERLAP_SRC={"車検費":"配車表の車検の確定金額","点検費":"配車表の点検の確定金額","保険料":"車両リストの保険料"};
   // 起算＝2026年10月（オーナー指示 2026-11-20「起算開始を 2026 10月から」）：PL は10月〜翌9月を1期として表示
   const PL_START=2026;
   const pfOf=ym=>Math.max(PL_START,+ym.slice(5)>=10?+ym.slice(0,4):+ym.slice(0,4)-1);
@@ -297,10 +300,12 @@ window.FIN=(function(){
     const SP={};(Array.isArray(split)?split:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m))SP[m]=(+r.hdm_rev||0)*FEE_H+(+r.bud_rev||0)*FEE_B;});
     (Array.isArray(cpa)?cpa:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m)&&SP[m]==null)SP[m]=(+r.ota_rev||0)*FEE_H;});
     const MAN={}; man.forEach(r=>{if(r.amount!=null)MAN[r.id]=+r.amount;});
-    return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,manRows:man};
+    // 車検・点検の実費＝配車表のメンテ枠の確定金額（月×区分の合計。bt_fin_view の maint）
+    const MT={}; (d.maint||[]).forEach(r=>{const m=String(r.ym||"").slice(0,7);if(!/^\d{4}-\d{2}$/.test(m))return;const x=(MT[m]=MT[m]||{shaken:0,tenken:0});x[r.kind==="shaken"?"shaken":"tenken"]+=+r.amount||0;});
+    return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,MT,manRows:man};
   }
   // 稼働フラグの記録が始まる前の月（開店前）は車両費を出さない。記録が終わった先の月は今の車で見込む
-  function vehCost(V,ym){const s={lease:0,ins:0,shaken:0,tenken:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{if(!isAct(V,ym,v.code))return;const p=costParts(v);s.lease+=p.lease;s.ins+=p.ins;s.shaken+=p.shaken;s.tenken+=p.tenken;});return s;}
+  function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{if(!isAct(V,ym,v.code))return;const p=costParts(v);s.lease+=p.lease;s.ins+=p.ins;});return s;}
   // 1か月分の PL（行ごとの値）。サマリの「支出合計・損益」もここから出す（数字を別々に計算しない）
   const AD_OP=0.2;   // 広告運用の率（広告宣伝費に対して）
   function plMonth(D,ym){
@@ -310,6 +315,7 @@ window.FIN=(function(){
       if(k==="auto"){o[a]=a==="売上高"?((D.sales[ym]&&D.sales[ym].tot_r)||0):Math.round(D.fee[ym]||0)+ac(x);auto[a]=o[a];
         if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}   // 売上高の追加枠：売上高にだけ足す。OTA手数料は予約の売上から別に出すので変わらない
       else if(k==="veh"){o[a]=Math.round(vc[x])+ac(y);auto[a]=o[a];}
+      else if(k==="mnt"){o[a]=Math.round((D.MT&&D.MT[ym]&&D.MT[ym][x])||0)+ac(y);auto[a]=o[a];}   // 車検・点検＝配車表の確定金額＋会計の車検費・点検費
       else if(k==="mix"){auto[a]=ac(x)+(a==="雑費"?ac(unmapped(D)):0);o[a]=auto[a]+(mn(a)||0);
         if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}
       else if(k==="man"){o[a]=mn(a)||0;if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}
@@ -336,7 +342,7 @@ window.FIN=(function(){
     // 例外①：科目の割当がない（雑費に入れた）／例外②：車両リストの金額と同じ行に入る（二重になっていないか確認）
     const ex=[];
     unmapped(PLD).forEach(c=>{const v=sumM(m=>amt(c,m));if(tot(v))ex.push(['「'+c+'」→ 雑費に入れました（科目の割当なし）',v]);});
-    Object.keys(OVERLAP).forEach(c=>{const v=sumM(m=>amt(c,m));if(tot(v))ex.push(['「'+c+'」→ '+OVERLAP[c]+'（車両リストの'+OVERLAP[c]+'と二重になっていないか確認）',v]);});
+    Object.keys(OVERLAP).forEach(c=>{const v=sumM(m=>amt(c,m));if(tot(v))ex.push(['「'+c+'」→ '+OVERLAP[c]+'（'+OVERLAP_SRC[c]+'と二重になっていないか確認）',v]);});
     ex.forEach(([t,v])=>{h+='<tr class="ex">'+TH+'⚠️ '+esc(t)+'</th>'+v.map(cell).join('')+'<td class="b">'+num(tot(v))+'</td></tr>';});
     // 期の外（起算前）の会計・カード
     let before=0; Object.keys(PLD.A).forEach(c=>Object.keys(PLD.A[c]).forEach(m=>{if(m<PL_START+'-10')before+=PLD.A[c][m].all||0;}));
@@ -357,15 +363,15 @@ window.FIN=(function(){
       return {group,monthly,total:monthly.reduce((sum,n)=>sum+n,0)};
     });
     let h='<div class="fn-bar">'+pfSel("plFy",PL_FY)+'<button class="btn" id="plReload">🔄 最新に更新</button></div>'
-      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料・車検・点検＝車両リストの金額×その月の稼働車　'
+      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料＝車両リストの金額×その月の稼働車／車検・点検＝実費（配車表の車検・半年点検の枠に入れた「確定金額」を枠の月で合計＋会計の車検費・点検費。予算は使いません）　'
       +'<b class="lg m">会計</b> 業務APPの会計（出納帳の出金・カード）を科目ごとに反映。手入力欄に入れた分は上乗せ　<b class="lg w">空欄</b> 手入力（自動にする定義が決まったら順次自動に）</div>';
     h+='<div class="fn-cost-totals" aria-label="期の費用区分別合計">'+groupRows.map(({group,total})=>
       '<div>'+plCostBadge(group)+' <strong>'+yen(total)+'</strong></div>').join('')+'</div>';
     h+='<div class="fn-tw"><table class="fn-t fn-m fn-pl"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+(m===cur?'now':'')+'">'+m.slice(0,4)+'年'+(+m.slice(5))+'月<br><button class="fn-cp" data-cp="'+m+'" title="この月の手入力を、翌月の空欄にコピーします（翌月に入っている金額はそのまま）">翌月へ→</button></th>').join('')+'<th>合計</th></tr></thead><tbody>';
     PL.forEach(([a,k])=>{
       const group=plCostGroup(a,k);
-      const tot=R.reduce((s,r)=>s+(r.o[a]||0),0), cls=k==="calc"?(a==="営業利益"?"tot pf":"tot"):(k==="auto"||k==="veh"||k==="adop")?"a":k==="mix"?"m":"w";
-      h+='<tr class="'+cls+'"><th>'+esc(a)+(group?' '+(k==="adop"?plCostBadge(group):plCostSelect(a,group)):'')+(k==="auto"||k==="veh"||k==="adop"?' <small>自動</small>':'')+((k==="man"||k==="mix")&&!FR[a]?' '+'<button class="fn-cp fn-rcp" data-rcp="'+esc(a)+'" title="この科目の手入力を、右の空いている月にコピーします（入っている月はそのまま）">→</button>':'')+'</th>';
+      const tot=R.reduce((s,r)=>s+(r.o[a]||0),0), cls=k==="calc"?(a==="営業利益"?"tot pf":"tot"):(k==="auto"||k==="veh"||k==="mnt"||k==="adop")?"a":k==="mix"?"m":"w";
+      h+='<tr class="'+cls+'"><th>'+esc(a)+(group?' '+(k==="adop"?plCostBadge(group):plCostSelect(a,group)):'')+(k==="auto"||k==="veh"||k==="mnt"||k==="adop"?' <small>自動</small>':'')+((k==="man"||k==="mix")&&!FR[a]?' '+'<button class="fn-cp fn-rcp" data-rcp="'+esc(a)+'" title="この科目の手入力を、右の空いている月にコピーします（入っている月はそのまま）">→</button>':'')+'</th>';
       R.forEach((r,i)=>{const m=M[i],v=r.o[a]||0;
         if((k==="man"||k==="mix")&&!FR[a]){const mv=PLD.MAN[m+':'+a], au=r.auto[a]||0;
           h+='<td>'+(k==="mix"&&au?'<div class="au" title="会計・カードの合計">'+num(au)+'</div>':'')+(CAN_EDIT?'<input class="fn-in pl" inputmode="numeric" data-ym="'+m+'" data-ac="'+esc(a)+'" value="'+(mv!=null?num(mv):'')+'">':(mv!=null?num(mv):''))+'</td>';}
