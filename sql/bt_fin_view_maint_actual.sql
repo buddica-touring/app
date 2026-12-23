@@ -1,3 +1,7 @@
+-- 整備・点検・車検の重複なし（オーナー指示 2026-12-23「重複しないように 整備 点検 車検」「自動入力」「自動検知する前提で」）
+-- 'acct_mx' を追加：会計（出納帳の出金・カード）のうち車検・点検の支払いを自動で見分け、月×科目×区分の合計だけ返す。
+--   見分け方：科目が 車検費／点検費、または科目が 車両整備費／修理費 で 内容・メモ・摘要に「車検」「半年点検」「6ヶ月点検」「12ヶ月点検」「法定点検」「定期点検」等がある
+--   PL ではこの分を整備費用に入れない（車検・点検は配車表の確定金額だけで数える＝二重にしない）
 -- PL の車検・点検を実費に（オーナー指示 2026-12-23「実費で入力される仕組みにして 一旦全て削除 APPから取得できる仕組みを」）
 -- bt_fin_view に 'maint' を追加：配車表のメンテ枠（bt_maintenance）の「確定金額」actual_cost を、月（start_date の月）×区分（車検／点検）で合計だけ返す。
 -- 概算 cost・明細・車両・工場名は返さない。
@@ -28,6 +32,16 @@ begin
                          from bt_maintenance t
                          where coalesce(t.actual_cost,0)>0 and (t.label like '%車検%' or t.label like '%点検%')
                            and t.start_date ~ '^\d{4}-\d{2}'
-                         group by 1,2) y)   -- 確定金額の月×区分の合計だけ
+                         group by 1,2) y),   -- 確定金額の月×区分の合計だけ
+    'acct_mx',  (select coalesce(jsonb_agg(jsonb_build_object('ym',z.ym,'category',z.category,'kind',z.kind,'amount',z.amount,'n',z.n) order by z.ym,z.category,z.kind),'[]')
+                   from (select to_char(a.date,'YYYY-MM') ym, coalesce(a.category,'') category,
+                                case when a.category='車検費' or (a.category<>'点検費' and concat_ws(' ',a.pay_content,a.memo,a.description) ~ '車検') then 'shaken' else 'tenken' end kind,
+                                sum(a.amount)::bigint amount, count(*) n
+                         from bt_accounting a
+                         where a.type in ('cash_out','card_pay') and a.date is not null
+                           and (a.category in ('車検費','点検費')
+                                or (a.category in ('車両整備費','修理費')
+                                    and concat_ws(' ',a.pay_content,a.memo,a.description) ~ '(車検|半年点検|6ヶ月点検|6か月点検|6ケ月点検|６ヶ月点検|12ヶ月点検|12か月点検|12ケ月点検|１２ヶ月点検|法定点検|定期点検)'))
+                         group by 1,2,3) z)   -- 会計の車検・点検払いの月×科目×区分の合計だけ（明細は返さない）
   );
 end $function$;
