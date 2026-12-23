@@ -1,3 +1,4 @@
+/* 2026-12-23 ID欄にブラウザ保存のIDが勝手に入らないよう、触るまで読取専用 */(function(){if(window.__noaf)return;window.__noaf=1;function u(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute('data-noaf')){t.readOnly=false;}}['pointerdown','touchstart','mousedown','focusin'].forEach(function(n){document.addEventListener(n,u,true);});})();
 /* auth-gate.js — 管理ページをスタッフログイン必須にする共通部品（2026-12-19 侵入対応）
    使い方:
      <script>window.HM_AUTH_CFG={url:'https://xxxx.supabase.co',key:'<公開キー>'};</script>
@@ -49,8 +50,8 @@
       ov.innerHTML = '<form style="background:#fff;padding:28px 24px;border-radius:14px;width:92%;max-width:340px;text-align:center">'
         + '<div style="font-size:17px;font-weight:800;margin-bottom:4px">スタッフログイン</div>'
         + '<div style="font-size:12px;color:#64748b;margin-bottom:14px">管理アプリと同じ' + (DOM ? 'ユーザー名・パスコード' : 'メールアドレス・パスワード') + '</div>'
-        + '<input name="e" type="' + (DOM ? 'text' : 'email') + '" autocomplete="username" autocapitalize="off" placeholder="' + (DOM ? 'ユーザー名' : 'メールアドレス') + '" style="width:100%;padding:10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:15px;margin-bottom:8px;box-sizing:border-box">'
-        + '<input name="p" type="password" autocomplete="current-password" placeholder="パスワード" style="width:100%;padding:10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:15px;margin-bottom:8px;box-sizing:border-box">'
+        + '<input name="e" type="' + (DOM ? 'text' : 'email') + '" autocomplete="off" readonly data-noaf="1" autocapitalize="off" placeholder="' + (DOM ? 'ユーザー名' : 'メールアドレス') + '" style="width:100%;padding:10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:15px;margin-bottom:8px;box-sizing:border-box">'
+        + '<input name="p" type="password" autocomplete="off" readonly data-noaf="1" placeholder="パスワード" style="width:100%;padding:10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:15px;margin-bottom:8px;box-sizing:border-box">'
         + '<div class="er" style="color:#dc2626;font-size:12px;font-weight:700;min-height:16px;margin-bottom:6px"></div>'
         + '<button type="submit" style="width:100%;padding:11px;background:#2563eb;color:#fff;border:none;border-radius:9px;font-size:14px;font-weight:800">ログイン</button></form>';
       (document.body || document.documentElement).appendChild(ov);
