@@ -105,7 +105,7 @@ window.FIN=(function(){
     // 維持コスト
     h+='<div class="fn-h">維持コスト</div><div class="fn-tw"><table class="fn-t fn-cost"><thead><tr><th></th><th>リース</th><th>保険</th><th>車検</th><th>点検</th><th>月間</th><th>年間</th></tr></thead><tbody>'
       +[["稼働車（"+tot.a+"台）",cAct,mAct],["全車（"+tot.n+"台）",cAll,mAll]].map(([l,c,m])=>'<tr><th>'+l+'</th><td>'+yen(c.lease)+'</td><td>'+yen(c.ins)+'</td><td>'+yen(c.shaken)+'</td><td>'+yen(c.tenken)+'</td><td class="b">'+yen(m)+'</td><td class="b">'+yen(m*12)+'</td></tr>').join('')
-      +'</tbody></table></div><div class="fn-note">月間＝リース＋保険＋車検予算÷12＋点検予算÷6。PL のリース料・保険料は、この計算を月ごとの稼働車で出しています。PL の車検・点検は予算ではなく実費（配車表の車検・半年点検の枠の「確定金額」）です。</div>';
+      +'</tbody></table></div><div class="fn-note">月間＝リース＋保険＋車検予算÷12＋点検予算÷6。PL のリース料・保険料は、この計算を月ごとの稼働車で出しています。PL の車検・点検は予算ではなく実費（会計タブに入れた車検・点検の支払い）です。</div>';
     // クラス別台数
     const used=FV.classes.filter(c=>list.some(v=>v.type===c.id));
     h+='<div class="fn-h">クラス別</div><div class="fn-tw"><table class="fn-t"><thead><tr><th>クラス</th><th>BUDDICA</th><th>HANDYMAN</th><th>計</th><th>稼働</th><th>未稼働</th><th>維持コスト/月</th></tr></thead><tbody>'
@@ -212,9 +212,9 @@ window.FIN=(function(){
   //   保険・リースは②の車両リストの数字（その月の稼働車）。
   //   車検・点検は実費（オーナー指示 2026-12-23「実費で入力される仕組みにして 一旦全て削除 APPから取得できる仕組みを」）。車両マスタの車検予算・点検予算は PL に使わない
   //   3行の分け方（オーナー指示 2026-12-23「重複しないように 整備 点検 車検」「自動入力」「自動検知する前提で」）：
-  //     車検＝配車表の車検枠の確定金額（枠の開始日の月）と、会計で自動検知した車検の支払い（科目 車検費、または車両整備費・修理費で内容に「車検」）の、月ごとに大きい方
-  //     点検＝配車表の半年点検枠の確定金額と、会計で自動検知した点検の支払い（科目 点検費、または内容に「半年点検」「12ヶ月点検」「法定点検」等）の、月ごとに大きい方
-  //       （同じ点検を配車表と会計の両方に入れても1回だけ数える。片方だけでも落とさない）
+  //   入力は APP の会計タブだけ（オーナー指示 2026-12-23「は？ 会計タブだろ？」）。配車表の実績金額は PL に使わない
+  //     車検＝会計の科目「車検費」＋車両整備費・修理費のうち内容・メモに「車検」がある支払い（自動検知）
+  //     点検＝会計の科目「点検費」＋車両整備費・修理費のうち内容に「半年点検」「12ヶ月点検」「法定点検」等がある支払い（自動検知）
   //     整備費用＝会計の車両整備費・修理費から、上で車検・点検と見分けた分を除いたもの（手入力なし）
   //   領収書の科目（燃料費・消耗品費・旅費交通費・外注費・租税公課・整備費用・雑費）は APP の会計（出納帳・カード）だけから自動で入れる・手入力なし
   //   （オーナー指示 2026-12-23「その他全ての領収書も…燃料費など含む全て APPから PLに自動反映」）。種類 acc＝会計のみ自動
@@ -286,8 +286,8 @@ window.FIN=(function(){
   //   科目→PL行の割当は下の PL 定義から作る。割当のない科目は雑費に入れ、PL の下の「会計・カードの照合」に例外として出す
   const CAT2PL={}; PL.forEach(([a,k,x,y])=>{if(k==="mix"||(k==="auto"&&a==="支払手数料"))(x||[]).forEach(c=>CAT2PL[c]=a);if(k==="acc")(x||[]).forEach(c=>CAT2PL[c]=a);if(k==="veh"||k==="mnt")(y||[]).forEach(c=>CAT2PL[c]=a);});
   const unmapped=D=>Object.keys(D.A).filter(c=>!CAT2PL[c]);
-  const OVERLAP={"保険料":"保険料"};   // 車両リスト／配車表の確定金額と同じ行に入る科目＝二重になっていないか確認する
-  const OVERLAP_SRC={"車検費":"配車表の車検の確定金額","点検費":"配車表の点検の確定金額","保険料":"車両リストの保険料"};
+  const OVERLAP={"保険料":"保険料"};   // 車両リストの金額と同じ行に入る科目＝二重になっていないか確認する
+  const OVERLAP_SRC={"保険料":"車両リストの保険料"};
   // 起算＝2026年10月（オーナー指示 2026-11-20「起算開始を 2026 10月から」）：PL は10月〜翌9月を1期として表示
   const PL_START=2026;
   const pfOf=ym=>Math.max(PL_START,+ym.slice(5)>=10?+ym.slice(0,4):+ym.slice(0,4)-1);
@@ -307,12 +307,10 @@ window.FIN=(function(){
     const SP={};(Array.isArray(split)?split:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m))SP[m]=(+r.hdm_rev||0)*FEE_H+(+r.bud_rev||0)*FEE_B;});
     (Array.isArray(cpa)?cpa:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m)&&SP[m]==null)SP[m]=(+r.ota_rev||0)*FEE_H;});
     const MAN={}; man.forEach(r=>{if(r.amount!=null)MAN[r.id]=+r.amount;});
-    // 車検・点検の実費＝配車表のメンテ枠の確定金額（月×区分の合計。bt_fin_view の maint）
-    const MT={}; (d.maint||[]).forEach(r=>{const m=String(r.ym||"").slice(0,7);if(!/^\d{4}-\d{2}$/.test(m))return;const x=(MT[m]=MT[m]||{shaken:0,tenken:0});x[r.kind==="shaken"?"shaken":"tenken"]+=+r.amount||0;});
     // 会計のうち自動検知した車検・点検の支払い（bt_fin_view の acct_mx）：MXK[ym][kind]＝合計、MXC[ym][科目]＝その科目から外す額
     const MXK={},MXC={}; (d.acct_mx||[]).forEach(r=>{const m=String(r.ym||"").slice(0,7);if(!/^\d{4}-\d{2}$/.test(m))return;const k=r.kind==="shaken"?"shaken":"tenken",v=+r.amount||0,c=catOf(r.category);
       const a=(MXK[m]=MXK[m]||{shaken:0,tenken:0});a[k]+=v;const b=(MXC[m]=MXC[m]||{});b[c]=(b[c]||0)+v;});
-    return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,MT,MXK,MXC,manRows:man};
+    return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,MXK,MXC,manRows:man};
   }
   // 稼働フラグの記録が始まる前の月（開店前）は車両費を出さない。記録が終わった先の月は今の車で見込む
   function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{if(!isAct(V,ym,v.code))return;const p=costParts(v);s.lease+=p.lease;s.ins+=p.ins;});return s;}
@@ -326,8 +324,7 @@ window.FIN=(function(){
       if(k==="auto"){o[a]=a==="売上高"?((D.sales[ym]&&D.sales[ym].tot_r)||0):Math.round(D.fee[ym]||0)+ac(x);auto[a]=o[a];
         if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}   // 売上高の追加枠：売上高にだけ足す。OTA手数料は予約の売上から別に出すので変わらない
       else if(k==="veh"){o[a]=Math.round(vc[x])+ac(y);auto[a]=o[a];}
-      else if(k==="mnt"){ac(y);const bk=Math.round((D.MT&&D.MT[ym]&&D.MT[ym][x])||0),cp=Math.round((D.MXK&&D.MXK[ym]&&D.MXK[ym][x])||0);
-        o[a]=Math.max(bk,cp);auto[a]=o[a];o["_mx_"+x]={bk,cp};used+=cp;}   // 車検・点検＝配車表の確定金額と会計の車検・点検払いの大きい方（二重にしない）
+      else if(k==="mnt"){ac(y);const cp=Math.round((D.MXK&&D.MXK[ym]&&D.MXK[ym][x])||0);o[a]=cp;auto[a]=o[a];used+=cp;}   // 車検・点検＝会計の車検・点検払い（科目＋自動検知）だけ
       else if(k==="acc"){o[a]=ac(x)+(a==="雑費"?ac(unmapped(D)):0);auto[a]=o[a];}   // 整備費用＝会計の車両整備費・修理費（車検・点検の分を除く）。手入力なし
       else if(k==="mix"){auto[a]=ac(x)+(a==="雑費"?ac(unmapped(D)):0);o[a]=auto[a]+(mn(a)||0);
         if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}
@@ -378,7 +375,7 @@ window.FIN=(function(){
       return {group,monthly,total:monthly.reduce((sum,n)=>sum+n,0)};
     });
     let h='<div class="fn-bar">'+pfSel("plFy",PL_FY)+'<button class="btn" id="plReload">🔄 最新に更新</button></div>'
-      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料＝車両リストの金額×その月の稼働車／車検・点検＝実費（配車表の車検・半年点検の枠の「確定金額」と、会計で自動で見分けた車検・点検の支払いの、月ごとに大きい方。同じ点検は1回だけ数えます。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
+      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料＝車両リストの金額×その月の稼働車／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
       +'<b class="lg m">会計</b> 業務APPの会計（出納帳の出金・カード）を科目ごとに反映。手入力欄に入れた分は上乗せ　<b class="lg w">空欄</b> 手入力（自動にする定義が決まったら順次自動に）</div>';
     h+='<div class="fn-cost-totals" aria-label="期の費用区分別合計">'+groupRows.map(({group,total})=>
       '<div>'+plCostBadge(group)+' <strong>'+yen(total)+'</strong></div>').join('')+'</div>';
