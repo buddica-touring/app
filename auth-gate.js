@@ -1,4 +1,4 @@
-/* 2026-12-23 ID欄にブラウザ保存のIDが勝手に入らないよう、触るまで読取専用 */(function(){if(window.__noaf)return;window.__noaf=1;function u(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute('data-noaf')){t.readOnly=false;}}['pointerdown','touchstart','mousedown','focusin'].forEach(function(n){document.addEventListener(n,u,true);});})();
+/* 2026-12-23 ID欄にブラウザ保存のIDが勝手に入らないよう、触るまで読取専用 */(function(){if(window.__noaf)return;window.__noaf=1;function u(e){var t=e.target;if(t&&t.getAttribute&&t.getAttribute('data-noaf')&&!t.value){t.readOnly=false;}}['pointerdown','touchstart','mousedown','focusin'].forEach(function(n){document.addEventListener(n,u,true);});})();
 /* auth-gate.js — 管理ページをスタッフログイン必須にする共通部品（2026-12-19 侵入対応）
    使い方:
      <script>window.HM_AUTH_CFG={url:'https://xxxx.supabase.co',key:'<公開キー>'};</script>

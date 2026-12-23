@@ -1,4 +1,5 @@
 const fs = require('fs');
+{ const r = require('child_process').spawnSync(process.execPath, [require('path').join(__dirname, 'tools/check-noaf.js')], { stdio: 'inherit' }); if (r.status !== 0) { console.error('build 中止: ログイン欄の自動入力止め（noaf）漏れ'); process.exit(1); } } // 2026-12-23 再発防止
 const babel = require('@babel/core');
 
 // ★2026-10-17 オーナー指示（受け渡し箱0020/0021）: タスク保存の「戻らない試験」16項目を毎回流し、NGならビルドを止める（app.js を書かない）
