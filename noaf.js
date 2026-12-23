@@ -14,7 +14,7 @@
   }
   function scan(root){ try{ if (root.matches && root.matches(SEL)) lock(root); var l = root.querySelectorAll ? root.querySelectorAll(SEL) : []; for (var k = 0; k < l.length; k++) lock(l[k]); }catch(e){} }
   function unlock(e){ var t = e.target; if (t && t.getAttribute && t.getAttribute('data-noaf') && !t.value) t.readOnly = false; }
-  ['pointerdown','touchstart','mousedown','focusin'].forEach(function(n){ document.addEventListener(n, unlock, true); });
+  ['pointerdown','touchstart','mousedown','keydown'].forEach(function(n){ document.addEventListener(n, unlock, true); });
   window.__noaf = 1;
   scan(document);
   try{ new MutationObserver(function(ms){ ms.forEach(function(m){ m.addedNodes.forEach(function(n){ if (n.nodeType === 1) scan(n); }); }); }).observe(document.documentElement, {childList:true, subtree:true}); }catch(e){}
