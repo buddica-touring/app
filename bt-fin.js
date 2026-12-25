@@ -334,22 +334,12 @@ window.FIN=(function(){
   const spEx=(a,v)=>!v?0:(TAX_FREE.has(spBase(a))?v:Math.round(v/(1+TAX)));
   const spN=v=>v?num(v):'–';
   const spNX=(v,e,cls)=>'<td class="n'+(cls?' '+cls:'')+'">'+spN(v)+(v?'<div class="tx">税別 '+num(e)+'</div>':'')+'</td>';
-  function spItems2(rows,ym){   // 会計（PLの行でまとめる）と手入力（PLの科目そのまま）
-    const I=spItems(rows,ym), man=((SP_PL&&SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0);
-    const A=I.filter(r=>r.src==="acct").map(r=>Object.assign({key:r.pl},r));
-    const xi=(a,v)=>MAN_EX.has(spBase(a))?Math.round((+v||0)*(1+TAX)):(+v||0);   // 税別で入れた手入力は表示を税込に（税別＝÷1.1で元の値に戻る）
-    const M=man.map(r=>({src:"man",key:String(r.account),amount:xi(r.account,r.amount),bk:Array.isArray(r.breakdown)?r.breakdown.map(b=>Object.assign({},b,{a:xi(r.account,b.a)})):[],ac:String(r.account)}));
-    return {A,M};
-  }
-  function spGroup(L){const g={};L.forEach(r=>{const x=(g[r.key]=g[r.key]||{v:0,n:0,L:[]});x.v+=r.amount;x.n++;x.L.push(r);});
-    Object.keys(g).forEach(k=>g[k].e=spEx(k,g[k].v));return g;}
-  const spSortK=g=>Object.keys(g).sort((a,b)=>g[b].v-g[a].v);
   function renderSpend2(){
     const body=$("finSpend"), rows=SP_ROWS||[], cur=ymNow();
     const yms=[...new Set(rows.map(r=>r.ym).concat([cur]).concat(((SP_PL&&SP_PL.manRows)||[]).filter(r=>r.amount!=null&&r.ym<=cur).map(r=>r.ym)))].sort();
     if(!SP_TAB||SP_TAB==="year"||yms.indexOf(SP_TAB)<0)SP_TAB=cur;
     const i=yms.indexOf(SP_TAB), ymL=m=>(+m.slice(0,4))+'年'+(+m.slice(5))+'月';
-    let h='<div class="sv-top"><div><b>支出</b><small>会計タブ（現金・カード）＋PLの手入力　円・大きい数字＝税込／下の小さい数字＝税別</small></div><div class="sv-ctl">'
+    let h='<div class="sv-top"><div><b>支出</b><small>PLの費用と同じ数字（会計タブ・車両リスト・OTA手数料・PLの手入力）　円・大きい数字＝税込／下の小さい数字＝税別</small></div><div class="sv-ctl">'
       +(SP_MODE==="m"?'<button class="btn sv-mv" data-d="-1"'+(i<=0?' disabled':'')+'>◀</button><span class="sv-ym">'+ymL(SP_TAB)+'</span><button class="btn sv-mv" data-d="1"'+(i>=yms.length-1?' disabled':'')+'>▶</button>':pfSel("spFy",SP_FY==null?(SP_FY=pfOf(cur)):SP_FY))
       +'<button class="btn" id="svCsv">CSV</button><button class="btn" id="svPdf">PDF（印刷）</button><button class="btn" id="spReload" title="最新に更新">🔄</button></div></div>'
       +'<div class="sv-seg"><button class="'+(SP_MODE==="s"?'on':'')+'" data-m="s">サマリ</button><button class="'+(SP_MODE==="m"?'on':'')+'" data-m="m">月次明細</button></div>';
@@ -368,45 +358,87 @@ window.FIN=(function(){
       const b=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv"}), a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="takamatsu_spend_"+(SP_MODE==="m"?SP_TAB:"summary_"+SP_FY)+".csv";a.click();};
     const fy=$("spFy"); if(fy)fy.onchange=e=>{SP_FY=+e.target.value;renderSpend();};
   }
+  // ===== 支出＝PLの費用そのもの（オーナー 2026-12-25「支出のサマリタブの支出合計 PLの支出合計とあってないとおかしい」）=====
+  //   plMonth（PLの計算）をそのまま呼び、PLの行ごとの金額を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「PLの手入力」に分けて並べる。
+  //   支出合計＝PLの支出合計（売上原価＋販管費合計）。税込・税別もPLの値（plTax）をそのまま使い、行の中で分けた時の端数は一番大きい部分に寄せて、合計が1円まで合うようにする。
+  const SP_GRP=[["acct","会計タブ（自動）"],["veh","車両リスト・OTAなど（自動）"],["man","PLの手入力"]];
+  function spModel(rows,ym){
+    const D=SP_PL; if(!D)return null;
+    const P=plMonth(D,ym), vc=vehCost(D.V,ym), fee=Math.round(D.fee[ym]||0), G={acct:{},veh:{},man:{}};
+    const items=rows.filter(r=>r.ym===ym).map(r=>Object.assign({pl:spPL(r.cat)},r));
+    if(ym<PL_START+'-10'){   // PLの期（2026年10月〜）より前：PLタブに出ない月なので、会計タブの分だけ（車両リスト・OTAの自動分は入れない）
+      items.forEach(r=>{const x=(G.acct[r.pl]=G.acct[r.pl]||{v:0,i:0,e:0});x.v+=r.amount;x.i+=r.amount;});Object.keys(G.acct).forEach(a=>G.acct[a].e=spEx(a,G.acct[a].v));
+      const sm=(g,f)=>Object.keys(G[g]).reduce((t,a)=>t+G[g][a][f],0);
+      return {P,vc,fee,G,items,sum:sm,T:{i:sm("acct","i"),e:sm("acct","e")},ok:true,pre:true};}
+    PL.forEach(([a,k,x])=>{if(k==="calc"||a==="売上高")return;
+      const v=P.o[a]||0; if(!v&&!items.some(r=>r.pl===a))return;
+      const ot=k==="veh"?Math.round(vc[x]||0):a==="支払手数料"?fee:k==="adop"?v:0;
+      const ac=(k==="mix"||k==="acc"||k==="mnt"||k==="veh"||a==="支払手数料")?(P.auto[a]||0)-ot:0, mn=v-ac-ot;
+      const tf=TAX_FREE.has(a), f=p=>tf?p:Math.round(p/(1+TAX));
+      const mx=MAN_EX.has(a), parts={acct:{v:ac,i:ac,e:f(ac)},veh:{v:ot,i:a==="リース料"?Math.round(ot*(1+TAX)):ot,e:a==="リース料"?ot:f(ot)},man:{v:mn,i:mx?Math.round(mn*(1+TAX)):mn,e:mx?mn:f(mn)}};   // 業務委託費（外部）の手入力は税別で入っている（PLの plTax と同じ）
+      const ks=Object.keys(parts).filter(g=>parts[g].v);
+      if(ks.length){const big=ks.sort((p,q)=>Math.abs(parts[q].v)-Math.abs(parts[p].v))[0];
+        parts[big].i+=(P.inc[a]||0)-ks.reduce((t,g)=>t+parts[g].i,0); parts[big].e+=(P.ex[a]||0)-ks.reduce((t,g)=>t+parts[g].e,0);}
+      ks.forEach(g=>{G[g][a]={v:parts[g].v,i:parts[g].i,e:parts[g].e};});
+      if(!ks.length&&items.some(r=>r.pl===a))G.acct[a]={v:0,i:0,e:0};});
+    const sum=(g,f)=>Object.keys(G[g]).reduce((t,a)=>t+G[g][a][f],0);
+    const T={i:P.inc._cost||0,e:P.ex._cost||0}, S={i:SP_GRP.reduce((t,[g])=>t+sum(g,"i"),0),e:SP_GRP.reduce((t,[g])=>t+sum(g,"e"),0)};
+    return {P,vc,fee,G,items,sum,T,ok:S.i===T.i&&S.e===T.e&&items.reduce((t,r)=>t+r.amount,0)===sum("acct","v")};
+  }
+  const spOrd=g=>Object.keys(g).sort((a,b)=>Math.abs(g[b].i)-Math.abs(g[a].i));
+  // 車両リスト：車ごとのリース料・保険料（vehCost と同じ数え方。合計が vehCost と違えば⚠を出す）
+  function vehCostRows(V,ym){const out=[];const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return out;
+    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),ls=(a||(f&&f<=ym))?leaseAt(v,ym):0,ins=a?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",lease:ls,ins,act:a});});return out;}
   function spendSum2(rows){
     const cur=ymNow(), M=pfMonths(SP_FY).filter(m=>m<=cur);
     if(!M.length)return '<div class="fn-empty">この期間はまだ始まっていません。</div>';
-    const D=M.map(m=>{const {A,M:MN}=spItems2(rows,m);return {m,a:spGroup(A),mn:spGroup(MN),R:rows.filter(r=>r.ym===m)};});
-    const sumG=g=>Object.keys(g).reduce((s,k)=>s+g[k].v,0), sumE=g=>Object.keys(g).reduce((s,k)=>s+g[k].e,0);
-    const keys=f=>{const t={};D.forEach(d=>Object.keys(d[f]).forEach(k=>t[k]=(t[k]||0)+d[f][k].v));return Object.keys(t).sort((a,b)=>t[b]-t[a]);};
-    const cc=m=>m===cur?'cur':'';
-    const line=(lbl,vs,es,cls)=>{const tv=vs.reduce((s,v)=>s+v,0),te=es.reduce((s,v)=>s+v,0);return '<tr class="'+(cls||'')+'"><td>'+lbl+'</td>'+vs.map((v,j)=>spNX(v,es[j],cc(M[j]))).join('')+spNX(tv,te,'b')+'</tr>';};
-    const AV=D.map(d=>sumG(d.a)),AE=D.map(d=>sumE(d.a)),MV=D.map(d=>sumG(d.mn)),ME=D.map(d=>sumE(d.mn)), TV=AV.map((v,j)=>v+MV[j]), TE=AE.map((v,j)=>v+ME[j]);
+    if(!SP_PL)return '<div class="fn-empty">PLの数字を読めませんでした'+(SP_PLERR?'：'+esc(SP_PLERR):'')+'。🔄で読み直してください。</div>';
+    const D=M.map(m=>Object.assign({m},spModel(rows,m))), cc=m=>m===cur?'cur':'';
+    const line=(lbl,is,es,cls)=>{const ti=is.reduce((t,v)=>t+v,0),te=es.reduce((t,v)=>t+v,0);return '<tr class="'+(cls||'')+'"><td>'+lbl+'</td>'+is.map((v,j)=>spNX(v,es[j],cc(M[j]))).join('')+spNX(ti,te,'b')+'</tr>';};
+    const prev=addYm(M[0],-1), PM=prev>=PL_START+'-10'?spModel(rows,prev):null;
     let h='<div class="fn-tw sv-tw"><table class="sv-t sv-s"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+cc(m)+'"><a class="sv-go" data-ym="'+m+'" title="この月の明細を開く">'+(+m.slice(5))+'月</a></th>').join('')+'<th>期の合計</th></tr></thead><tbody>';
-    h+=line('支出合計',TV,TE,'tt');
-    h+='<tr class="s"><td>前月比</td>'+M.map((m,j)=>{const p=j?TV[j-1]:sumG(spGroup(spItems2(rows,addYm(m,-1)).A))+sumG(spGroup(spItems2(rows,addYm(m,-1)).M));return '<td class="n '+cc(m)+'">'+(p&&TV[j]?((TV[j]/p-1)*100>=0?'+':'')+((TV[j]/p-1)*100).toFixed(1)+'%':'–')+'</td>';}).join('')+'<td class="n">–</td></tr>';
-    h+=line('会計タブ（自動）',AV,AE,'g');
-    keys("a").forEach(k=>{h+=line(esc(k),D.map(d=>d.a[k]?d.a[k].v:0),D.map(d=>d.a[k]?d.a[k].e:0),'s');});
-    h+=line('PLの手入力',MV,ME,'g');
-    keys("mn").forEach(k=>{h+=line(esc(spLbl(k)),D.map(d=>d.mn[k]?d.mn[k].v:0),D.map(d=>d.mn[k]?d.mn[k].e:0),'s');});
-    h+='<tr class="g"><td>PLとの照合</td>'+D.map(d=>{if(d.m<PL_START+'-10'||!SP_PL)return '<td class="n '+cc(d.m)+'">–</td>';const ok=spendRecon(d.R,d.m).indexOf('sp-chk ok')>=0;return '<td class="n '+cc(d.m)+' '+(ok?'ok':'ng')+'">'+(ok?'✓ 一致':'⚠ 差あり')+'</td>';}).join('')+'<td></td></tr>';
-    return h+'</tbody></table></div><div class="fn-note">・月の見出しを押すと、その月の明細（月次明細）を開きます。会計タブの支出は日付の月で計上し、PLの行と同じ科目にまとめています（車両整備費・修理費＝整備費用、内容に「車検」「半年点検」等＝車検・点検）。PLの手入力はPLタブの入力欄の金額です。<br>・税別＝税込÷1.1（PLと同じ）。業務委託費（外部）の手入力は税別で入っているので、税込＝×1.1で出しています。消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。<br>・車両リストのリース料・保険料、OTA手数料はPLにだけ出ます。照合が「⚠ 差あり」のときは月次明細の下の「PLとの照合の中身」を開いてください。'+(SP_PLERR?'<br>・PLの数字を読めませんでした：'+esc(SP_PLERR):'')+'</div>';
+    h+=line('支出合計',D.map(d=>d.T.i),D.map(d=>d.T.e),'tt');
+    h+='<tr class="s"><td>前月比</td>'+D.map((d,j)=>{const p=j?D[j-1].T.i:(PM?PM.T.i:0);return '<td class="n '+cc(d.m)+'">'+(p&&d.T.i?((d.T.i/p-1)*100>=0?'+':'')+((d.T.i/p-1)*100).toFixed(1)+'%':'–')+'</td>';}).join('')+'<td class="n">–</td></tr>';
+    SP_GRP.forEach(([g,lb])=>{const ks={};D.forEach(d=>Object.keys(d.G[g]).forEach(a=>ks[a]=(ks[a]||0)+Math.abs(d.G[g][a].i)));const K=Object.keys(ks).sort((a,b)=>ks[b]-ks[a]);if(!K.length)return;
+      h+=line(lb,D.map(d=>d.sum(g,"i")),D.map(d=>d.sum(g,"e")),'g');
+      K.forEach(a=>{h+=line(esc(a),D.map(d=>d.G[g][a]?d.G[g][a].i:0),D.map(d=>d.G[g][a]?d.G[g][a].e:0),'s');});});
+    h+='<tr class="g"><td>PLとの照合</td>'+D.map(d=>{const ok=d.ok&&spendRecon(rows.filter(r=>r.ym===d.m),d.m).indexOf('sp-chk ok')>=0;return '<td class="n '+cc(d.m)+' '+(ok?'ok':'ng')+'">'+(ok?'✓ 一致':'⚠ 差あり')+'</td>';}).join('')+'<td></td></tr>';
+    return h+'</tbody></table></div><div class="fn-note">・支出合計＝PLの支出合計（売上原価＋販管費合計）と同じ数字です。PLの計算をそのまま使い、PLの行を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「PLの手入力」に分けて並べています。'+(M[0]<PL_START+'-10'?'':'')+'<br>・税込・税別はPLと同じです（税別＝税込÷1.1。リース料は車両リストの月額、業務委託費（外部）の手入力は税別の金額なので税込＝×1.1。給与手当・賞与・法定福利費・減価償却費・租税公課・保険料は同額）。<br>・月の見出しを押すと、その月の明細（月次明細）を開きます。</div>';
   }
   function spendMonth2(rows,ym){
-    const m=+ym.slice(5), {A,M:MN}=spItems2(rows,ym), ga=spGroup(A), gm=spGroup(MN), R=rows.filter(r=>r.ym===ym);
-    const sv=g=>Object.keys(g).reduce((s,k)=>s+g[k].v,0), se=g=>Object.keys(g).reduce((s,k)=>s+g[k].e,0);
-    const E='<td class="h"></td><td class="h"></td>';
+    const m=+ym.slice(5);
+    if(!SP_PL)return '<div class="fn-empty">PLの数字を読めませんでした'+(SP_PLERR?'：'+esc(SP_PLERR):'')+'。🔄で読み直してください。</div>';
+    const X=spModel(rows,ym), G=X.G, E='<td class="h"></td><td class="h"></td>', exOf=(a,v)=>spEx(a,v), mi=(a,v)=>MAN_EX.has(a)?Math.round(v*(1+TAX)):v, me=(a,v)=>MAN_EX.has(a)?v:spEx(a,v);
+    const cnt=g=>g==="acct"?X.items.length:Object.keys(G[g]).length;
     let h='<div class="fn-tw sv-tw"><table class="sv-t sv-d"><thead><tr><th>日付</th><th>内容</th><th class="h">支払先</th><th class="h">出どころ</th><th>金額</th></tr></thead><tbody>';
-    if(!A.length&&!MN.length)h+='<tr><td colspan="5" class="fn-empty">'+m+'月の支出はまだ会計にもPLの入力欄にも入っていません。</td></tr>';
-    if(MN.length){h+='<tr class="grp"><td colspan="2">PLの手入力　'+MN.length+'件</td>'+E+spNX(sv(gm),se(gm))+'</tr>';
-      spSortK(gm).forEach(k=>{const r=gm[k].L[0], L=r.bk||[], rest=r.amount-bkSum(L), ex=v=>spEx(k,v);
-        h+='<tr class="sg"><td colspan="2">'+esc(spLbl(k))+' <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(r.ac)+'">'+(L.length?'内訳を直す':'内訳を書く')+'</button></td>'+E+spNX(r.amount,ex(r.amount))+'</tr>';
-        L.forEach(b=>{h+='<tr><td>'+m+'月分</td><td>└ '+esc(b.t||'（内容なし）')+'<span class="pm">PLの手入力・内訳</span></td><td class="h">–</td><td class="h"><span class="sv-tg m">手入力</span> 内訳</td>'+spNX(+b.a||0,ex(+b.a||0))+'</tr>';});
-        if(rest||!L.length)h+='<tr><td>'+m+'月分</td><td class="'+(L.length?'red':'mute')+'">'+(L.length?'└ 内訳なし（PLの金額との差）':'内訳なし')+'<span class="pm">PLの手入力</span></td><td class="h">–</td><td class="h"><span class="sv-tg m">手入力</span> PL</td>'+spNX(rest,ex(rest),L.length?'red':'')+'</tr>';});}
-    if(A.length){h+='<tr class="grp"><td colspan="2">会計タブ（自動）　'+A.length+'件</td>'+E+spNX(sv(ga),se(ga))+'</tr>';
-      spSortK(ga).forEach(k=>{const g=ga[k];h+='<tr class="sg"><td colspan="2">'+esc(k)+'　'+g.n+'件</td>'+E+spNX(g.v,g.e)+'</tr>';
-        g.L.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0).forEach(r=>{const pay=r.type==="card_pay"?'カード':'現金', oc=r.orig!==k?'（会計の科目：'+esc(r.orig)+(r.auto?'、内容から'+esc(r.cat)+'と判定':'')+'）':'';
-          h+='<tr><td>'+(+r.date.slice(5,7))+'/'+(+r.date.slice(8,10))+'</td><td>'+esc(r.what||'（内容未入力）')+'<span class="sv-oc">'+oc+'</span><span class="pm">'+esc(r.payee||'—')+'・会計・'+pay+'</span></td><td class="h">'+esc(r.payee||'—')+'</td><td class="h"><span class="sv-tg">会計</span> '+pay+'</td>'+spNX(r.amount,spEx(k,r.amount))+'</tr>';});});}
-    if(A.length||MN.length)h+='<tr class="tt"><td colspan="2">支出合計　'+(A.length+MN.length)+'件</td>'+E+spNX(sv(ga)+sv(gm),se(ga)+se(gm))+'</tr>';
-    h+='</tbody></table></div>';
-    if(ym>=PL_START+'-10'){const rc=spendRecon(R,ym), ok=rc.indexOf('sp-chk ok')>=0;
-      h+='<div class="sv-rc '+(ok?'ok':'ng')+'">PLとの照合（'+m+'月）：'+(ok?'✓ 一致（会計タブの分・PLの手入力の分とも、PLタブの数字と同じ）':'⚠ 差があります')+'</div><details class="sv-rcd"'+(ok?'':' open')+'><summary>PLとの照合の中身</summary>'+rc+'</details>';}
-    return h+'<div class="fn-note">・内訳は「内訳を書く」で、1件ごとに内容・金額を何行でも書けます（PLの金額は変わりません）。内訳の合計が足りない分は「内訳なし」と赤で出ます。<br>・会計タブの分は業務APPの会計タブ（現金の出金・カード）の全件で、入力・修正は会計タブで行うとここに自動で出ます。税別＝税込÷1.1（消費税のかからない科目は同額）。</div>';
+    const sg=(a,v,i,e,btn)=>'<tr class="sg"><td colspan="2">'+esc(a)+(btn||'')+'</td>'+E+spNX(i,e)+'</tr>';
+    const row=(d,w,pm,pay,src,i,e,cls)=>'<tr><td>'+d+'</td><td class="'+(cls||'')+'">'+w+'<span class="pm">'+pm+'</span></td><td class="h">'+pay+'</td><td class="h">'+src+'</td>'+spNX(i,e,cls||'')+'</tr>';
+    SP_GRP.forEach(([g,lb])=>{const K=spOrd(G[g]);if(!K.length)return;
+      h+='<tr class="grp"><td colspan="2">'+lb+'　'+(g==="acct"?X.items.length+'件':K.length+'科目')+'</td>'+E+spNX(X.sum(g,"i"),X.sum(g,"e"))+'</tr>';
+      K.forEach(a=>{const c=G[g][a];
+        if(g==="acct"){const L=X.items.filter(r=>r.pl===a).sort((p,q)=>p.date<q.date?-1:p.date>q.date?1:0);
+          h+=sg(a+'　'+L.length+'件',c.v,c.i,c.e);
+          L.forEach(r=>{const pay=r.type==="card_pay"?'カード':'現金',oc=r.orig!==a?'（会計の科目：'+esc(r.orig)+(r.auto?'、内容から'+esc(r.cat)+'と判定':'')+'）':'';
+            h+=row((+r.date.slice(5,7))+'/'+(+r.date.slice(8,10)),esc(r.what||'（内容未入力）')+'<span class="sv-oc">'+oc+'</span>',esc(r.payee||'—')+'・会計・'+pay,esc(r.payee||'—'),'<span class="sv-tg">会計</span> '+pay,r.amount,exOf(a,r.amount));});}
+        else if(g==="veh"){h+=sg(a,c.v,c.i,c.e);
+          if(a==="リース料"||a==="保険料"){const R=vehCostRows(SP_PL.V,ym).filter(r=>a==="リース料"?r.lease:r.ins), tot=R.reduce((t,r)=>t+(a==="リース料"?r.lease:r.ins),0);
+            R.sort((p,q)=>String(p.code).localeCompare(String(q.code))).forEach(r=>{const v=a==="リース料"?r.lease:r.ins;
+              h+=row(m+'月分',esc(r.code)+(r.name?' '+esc(r.name):'')+(a==="リース料"&&!r.act?'（未稼働）':''),'車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
+            if(Math.round(tot)!==c.v)h+=row('','<span class="red">⚠ 車ごとの合計 '+num(tot)+' がPLの額と違います</span>','','','',0,0);}
+          else if(a==="支払手数料"){const B=(SP_PL.feeB||{})[ym]||{};
+            [["HANDYMAN",B.h,FEE_H],["BUDDICA",B.b,FEE_B],["OTA（ブランド別なし）",B.ota,FEE_H]].forEach(([n,rev,rt])=>{if(!rev)return;const v=Math.round(rev*rt);h+=row(m+'月分',n+' の予約サイト経由の売上 '+num(rev)+' × '+Math.round(rt*100)+'%','OTA手数料','—','<span class="sv-tg">自動</span> OTA',v,Math.round(v/(1+TAX)));});}
+          else if(a==="広告運用")h+=row(m+'月分','広告宣伝費 '+num(X.P.o["広告宣伝費"]||0)+' × '+Math.round(AD_OP*100)+'%','広告運用','—','<span class="sv-tg">自動</span> 計算',c.v,c.e);}
+        else{const MR=((SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0&&spBase(r.account)===a);
+          h+=sg(a,c.v,c.i,c.e);
+          MR.forEach(r=>{const L=Array.isArray(r.breakdown)?r.breakdown:[],amt=+r.amount||0,rest=amt-bkSum(L),btn=' <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(r.account)+'">'+(L.length?'内訳を直す':'内訳を書く')+'</button>';
+            h+=row(m+'月分','<b>'+esc(spLbl(r.account))+'</b>'+btn,'PLの手入力','—','<span class="sv-tg m">手入力</span> PL',mi(a,amt),me(a,amt));
+            L.forEach(b=>{h+=row('','└ '+esc(b.t||'（内容なし）'),'内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,+b.a||0),me(a,+b.a||0));});
+            if(L.length&&rest)h+=row('','└ 内訳なし（PLの金額との差）','内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,rest),me(a,rest),'red');});}});});
+    h+='<tr class="tt"><td colspan="2">'+(X.pre?'支出合計（会計タブの分）':'支出合計（＝PLの支出合計）')+'</td>'+E+spNX(X.T.i,X.T.e)+'</tr></tbody></table></div>';
+    if(X.pre)return h+'<div class="fn-note">・この月はPLの期（2026年10月〜）より前で、PLタブに出ない月なので、会計タブ（現金の出金・カード）の分だけを並べています（車両リストのリース料・保険料、OTA手数料は入れていません）。</div>';
+    const rc=spendRecon(rows.filter(r=>r.ym===ym),ym), ok=X.ok&&rc.indexOf('sp-chk ok')>=0;
+    h+='<div class="sv-rc '+(ok?'ok':'ng')+'">PLとの照合（'+m+'月）：'+(ok?'✓ 一致（支出合計・会計タブの分・PLの手入力の分とも、PLタブの数字と同じ）':'⚠ 差があります')+'</div><details class="sv-rcd"'+(ok?'':' open')+'><summary>PLとの照合の中身</summary>'+rc+'</details>';
+    return h+'<div class="fn-note">・科目の小計と支出合計はPLの数字そのものです（税込・税別とも）。1件ずつの税別は、その1件を÷1.1した額なので、足すと小計と1円ほど違うことがあります。<br>・内訳は「内訳を書く」で、内容・金額を何行でも書けます（PLの金額は変わりません）。<br>・会計タブの分は業務APPの会計タブ（現金の出金・カード）の全件、車両リストの分は車ごとの月額（リースは税別）、OTA手数料は予約サイト経由の売上×率です。</div>';
   }
   document.addEventListener("click",ev=>{const a=ev.target.closest&&ev.target.closest(".sp-jump");if(!a)return;ev.preventDefault();const d=document.getElementById("sp-"+a.dataset.c);if(d){d.open=true;d.scrollIntoView({behavior:"smooth",block:"start"});}});
 
@@ -506,13 +538,13 @@ window.FIN=(function(){
   async function loadPL(){
     const [mtg,split,cpa,d]=await Promise.all([rpc("bt_mtg_h2"),rpc("bt_ota_brand_split"),rpc("bt_cost_cpa"),view(),loadCostGroups()]);
     const acct=d.acct||[], V=vehOf(d), man=d.manual||[];
-    const SP={};(Array.isArray(split)?split:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m))SP[m]=(+r.hdm_rev||0)*FEE_H+(+r.bud_rev||0)*FEE_B;});
-    (Array.isArray(cpa)?cpa:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m)&&SP[m]==null)SP[m]=(+r.ota_rev||0)*FEE_H;});
+    const SP={},FB={};(Array.isArray(split)?split:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m)){SP[m]=(+r.hdm_rev||0)*FEE_H+(+r.bud_rev||0)*FEE_B;FB[m]={h:+r.hdm_rev||0,b:+r.bud_rev||0};}});
+    (Array.isArray(cpa)?cpa:[]).forEach(r=>{const m=String(r.ym||"");if(/^\d{4}-\d{2}$/.test(m)&&SP[m]==null){SP[m]=(+r.ota_rev||0)*FEE_H;FB[m]={ota:+r.ota_rev||0};}});   // FB＝支出タブの手数料の内訳用
     const MAN={}; man.forEach(r=>{if(r.amount!=null)MAN[r.id]=+r.amount;});
     // 会計のうち自動検知した車検・点検の支払い（bt_fin_view の acct_mx）：MXK[ym][kind]＝合計、MXC[ym][科目]＝その科目から外す額
     const MXK={},MXC={}; (d.acct_mx||[]).forEach(r=>{const m=String(r.ym||"").slice(0,7);if(!/^\d{4}-\d{2}$/.test(m))return;const k=r.kind==="shaken"?"shaken":"tenken",v=+r.amount||0,c=catOf(r.category);
       const a=(MXK[m]=MXK[m]||{shaken:0,tenken:0});a[k]+=v;const b=(MXC[m]=MXC[m]||{});b[c]=(b[c]||0)+v;});
-    return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,MXK,MXC,manRows:man};
+    return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,feeB:FB,A:acctAgg(acct),V,MAN,MXK,MXC,manRows:man};
   }
   // 稼働フラグの記録が始まる前の月（開店前）は車両費を出さない。記録が終わった先の月は今の車で見込む
   // リース料＝未稼働の車も含めた全車（オーナー 2026-12-25「全て」）。ただし配車表で初めて稼働した月より前は、まだ来ていない車として数えない。
