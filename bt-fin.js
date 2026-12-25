@@ -119,7 +119,7 @@ window.FIN=(function(){
     // 維持コスト
     h+='<div class="fn-h">維持コスト</div><div class="fn-tw"><table class="fn-t fn-cost"><thead><tr><th></th><th>リース</th><th>保険<small>（消費税なし）</small></th><th>車検'+TXU+'</th><th>点検'+TXU+'</th><th>月間</th><th>年間</th></tr></thead><tbody>'
       +[["稼働車（"+tot.a+"台）",cAct,mAct],["全車（"+tot.n+"台）",cAll,mAll]].map(([l,c,m])=>'<tr><th>'+l+'</th><td>'+yy(inOf(c.lease),c.lease)+'</td><td>'+yy(c.ins,c.ins)+'</td><td>'+yy(c.shaken,c.shaken)+'</td><td>'+yy(c.tenken,c.tenken)+'</td><td class="b">'+yy(m.i,m.e)+'</td><td class="b">'+yy(m.i*12,m.e*12)+'</td></tr>').join('')
-      +'</tbody></table></div><div class="fn-note">月間＝リース＋保険＋車検予算÷12＋点検予算÷6。PL のリース料・保険料は、この計算を月ごとの稼働車で出しています。PL の車検・点検は予算ではなく実費（会計タブに入れた車検・点検の支払い）です。</div>';
+      +'</tbody></table></div><div class="fn-note">月間＝リース＋保険＋車検予算÷12＋点検予算÷6。PL のリース料は未稼働の車も含めた全車（初めて稼働した月から）、保険料は月ごとの稼働車で出しています。PL の車検・点検は予算ではなく実費（会計タブに入れた車検・点検の支払い）です。</div>';
     // クラス別台数
     const used=FV.classes.filter(c=>list.some(v=>v.type===c.id));
     h+='<div class="fn-h">クラス別</div><div class="fn-tw"><table class="fn-t"><thead><tr><th>クラス</th><th>BUDDICA</th><th>HANDYMAN</th><th>計</th><th>稼働</th><th>未稼働</th><th>維持コスト/月</th></tr></thead><tbody>'
@@ -408,7 +408,7 @@ window.FIN=(function(){
 
   // ===== ④ PL =====
   // 行：[科目, 種類, 会計の科目]。種類 auto＝自動のみ（手入力なし）／mix＝会計・カードの集計＋手入力／man＝手入力のみ（空欄＝未入力）／calc＝計算行
-  //   保険・リースは②の車両リストの数字（その月の稼働車）。
+  //   リースは②の車両リストの数字（未稼働も含む全車・初稼働月から）、保険はその月の稼働車。
   //   車検・点検は実費（オーナー指示 2026-12-23「実費で入力される仕組みにして 一旦全て削除 APPから取得できる仕組みを」）。車両マスタの車検予算・点検予算は PL に使わない
   //   3行の分け方（オーナー指示 2026-12-23「重複しないように 整備 点検 車検」「自動入力」「自動検知する前提で」）：
   //   入力は APP の会計タブだけ（オーナー指示 2026-12-23「は？ 会計タブだろ？」）。配車表の実績金額は PL に使わない
@@ -511,7 +511,10 @@ window.FIN=(function(){
     return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,MXK,MXC,manRows:man};
   }
   // 稼働フラグの記録が始まる前の月（開店前）は車両費を出さない。記録が終わった先の月は今の車で見込む
-  function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{if(!isAct(V,ym,v.code))return;const p=costParts(v);s.lease+=leaseAt(v,ym);s.ins+=p.ins;});return s;}
+  // リース料＝未稼働の車も含めた全車（オーナー 2026-12-25「全て」）。ただし配車表で初めて稼働した月より前は、まだ来ていない車として数えない。
+  // 保険料は今まで通り稼働車だけ（聞いたのはリース料だけ）
+  function firstAct(V,code){const ks=Object.keys(V.K).sort();for(const k of ks){const m=V.K[k];if(m&&code in m&&m[code]!==false)return k;}return null;}
+  function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code);if(a||(f&&f<=ym))s.lease+=leaseAt(v,ym);if(a)s.ins+=costParts(v).ins;});return s;}
   // 1か月分の PL（行ごとの値）。サマリの「支出合計・損益」もここから出す（数字を別々に計算しない）
   const AD_OP=0.2;   // 広告運用の率（広告宣伝費に対して）
   function plMonth(D,ym){
@@ -593,7 +596,7 @@ window.FIN=(function(){
       return {group,monthly,monthlyEx,total:monthly.reduce((sum,n)=>sum+n,0),totalEx:monthlyEx.reduce((sum,n)=>sum+n,0)};
     });
     let h='<div class="fn-bar">'+pfSel("plFy",PL_FY)+'<button class="btn" id="plReload">🔄 最新に更新</button></div>'
-      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料・保険料＝車両リストの金額×その月の<b>稼働車だけ</b>（車両リストの「全車」・車両別損益は未稼働の車も含むので、PLより多くなります）／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
+      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料＝車両リストの金額×<b>未稼働の車も含めた全車</b>（配車表で初めて稼働した月より前の車は数えません）／保険料＝車両リストの金額×その月の<b>稼働車だけ</b>／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
       +'<b class="lg m">会計</b> 業務APPの会計（出納帳の出金・カード）を科目ごとに反映。手入力欄に入れた分は上乗せ　<b class="lg w">手入力</b> PLの入力欄に入れる（自動にする定義が決まったら順次自動に）。<b class="lg m">会計</b><b class="lg w">手入力</b> の行は、会計の自動分（紫の数字）に入力欄の分を足します。支出タブの各月に、PLとの照合があります</div>'
       +TAX_NOTE;
     h+='<div class="fn-cost-totals" aria-label="期の費用区分別合計">'+groupRows.map(({group,total,totalEx})=>
@@ -904,7 +907,7 @@ window.FIN=(function(){
     const head=first=>'<thead><tr><th rowspan="2">'+first+'</th>'+months.map(m=>'<th colspan="4" class="mh">'+ML(m)+(m===now?'<small>（予約込み）</small>':'')+'</th>').join('')+'<th colspan="4" class="mh g">グロス（'+ML(months[0])+'〜）</th><th rowspan="2" class="mh av">月平均<br>粗利<small>（'+months.length+'か月）</small></th></tr><tr>'
       +months.concat(["g"]).map(m=>'<th class="sh'+(m==="g"?' g':'')+'">稼働日</th><th class="sh'+(m==="g"?' g':'')+'">売上<small>（予約分）</small></th><th class="sh'+(m==="g"?' g':'')+'">リース＋保険<small>（全車）</small></th><th class="sh'+(m==="g"?' g':'')+'">粗利</th>').join('')+'</tr></thead>';
     const line=(label,vs,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'><th class="nm">'+label+'</th>'+months.map(m=>tds(sumOf(vs,m))).join('')+tds(gross(vs)).replace(/<td/g,'<td data-g="1"')+(g=>'<td class="b av'+(g.gp<0?' neg':'')+'">'+yy(g.gp/months.length,g.gpE/months.length)+'</td>')(gross(vs))+'</tr>';   // 月平均粗利＝グロス粗利÷表示している月数（オーナー指示 2026-12-03）
-    let h='<div class="fn-note"><b>ほかのタブとの違い</b>：売上は<b>予約の分だけ</b>（予約外の売上は入りません。サマリ・PLの売上＝予約＋予約外）。リース＋保険は<b>配車表に出ている全車</b>（未稼働の車も含む。PLのリース料・保険料は稼働車だけ）。テスト・氏名なしの予約はサマリ・PLと同じく除いています。</div><div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています（配車表の車両マスターに稼働開始日が入っている車は、その月は稼働開始日からの日割り）。粗利＝売上−（リース＋保険）。月平均粗利＝グロスの粗利÷表示している月数（今月を含む）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>'+TAX_NOTE_LI;
+    let h='<div class="fn-note"><b>ほかのタブとの違い</b>：売上は<b>予約の分だけ</b>（予約外の売上は入りません。サマリ・PLの売上＝予約＋予約外）。リース＋保険は<b>配車表に出ている全車</b>（未稼働の車も含む。PLのリース料も全車、保険料は稼働車だけ。配車表に来る前の月の車はPLに入りません）。テスト・氏名なしの予約はサマリ・PLと同じく除いています。</div><div class="fn-note">売上と稼働日数は<b>配車表と同じ数え方</b>です。売上＝その月に<b>返却した</b>予約（キャンセル除く・基本料金＋オプション−割引）。稼働日＝その月の中で貸し出していた日数。リース＋保険＝車両リストの今の月額（リースは税別）を、その月の配車表に出ている車に毎月かけています（配車表の車両マスターに稼働開始日が入っている車は、その月は稼働開始日からの日割り）。粗利＝売上−（リース＋保険）。月平均粗利＝グロスの粗利÷表示している月数（今月を含む）。今月は、これから返却される予約も入った見込みの数字です（配車表の今月の売上と同じ）。</div>'+TAX_NOTE_LI;
     // 全体
     h+='<div class="fn-h">全車の合計</div><div class="fn-tw"><table class="fn-t fn-vpl">'+head("")+'<tbody>'
       +["BUDDICA","HDM"].map(b=>{const l=list.filter(v=>normBrand(v.brand)===b);return l.length?line(BRL[b]+' <small>'+l.length+'台</small>',l,"sub"):'';}).join('')
@@ -964,7 +967,7 @@ window.FIN=(function(){
     // 集計期間をはっきり出す（オーナー指示 2026-12-03「集計期間を明記して」）
     const jd=(ym,d)=>(+ym.slice(0,4))+'年'+(+ym.slice(5))+'月'+d+'日', lastDay=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
     let h='<div class="fn-period">集計期間　<b>'+jd(months[0],1)+' 〜 '+jd(now,lastDay(now))+'</b>（'+months.length+'か月・返却日で数える）<small>'+ML(now)+'は今日（'+todayStr().slice(5).replace('-','/')+'）時点の予約を含む見込み</small></div>'
-      +'<div class="fn-note"><b>ほかのタブとの違い</b>：売上は予約の分だけ（予約外の売上は入りません）。リース＋保険は配車表に出ている全車（PLは稼働車だけ）。</div><div class="fn-note">クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。配車表の車両マスターに<b>稼働開始日</b>が入っている車は、その月は稼働開始日からの日割りで台数・原価・稼働可能日を数えます（例：15日開始なら0.55台）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>'+TAX_NOTE_LI;
+      +'<div class="fn-note"><b>ほかのタブとの違い</b>：売上は予約の分だけ（予約外の売上は入りません）。リース＋保険は配車表に出ている全車（PLはリース料＝全車、保険料＝稼働車だけ）。</div><div class="fn-note">クラスは HANDYMAN と BUDDICA の合算。<b>台数</b>＝その月の配車表に出ている車。<b>売上・件数</b>＝返却した月で数える（車両別損益と同じ）。<b>稼働率</b>＝貸出日数÷稼働可能日数（サマリ・KPIと同じ）。<b>粗利</b>＝売上−（リース＋保険）。<b>1台あたり月平均</b>＝期間の合計÷（各月の台数の合計）。配車表の車両マスターに<b>稼働開始日</b>が入っている車は、その月は稼働開始日からの日割りで台数・原価・稼働可能日を数えます（例：15日開始なら0.55台）。各欄の「◯位」は全クラスの中の順位（上位3つは緑、下位3つは赤）。見出しを押すとその項目で並べ替えます。</div>'+TAX_NOTE_LI;
     h+='<div class="fn-h">クラス別ランキング <small>'+jd(months[0],1)+'〜'+jd(now,lastDay(now))+'・並び順：'+K.find(k=>k[0]===CPL_SORT)[1]+'</small></div><div class="fn-tw"><table class="fn-t fn-cpl"><thead><tr><th>順位</th><th class="nm">クラス</th><th>台数<small>（今月・未稼働も含む全車）</small></th>'
       +K.map(([k,l])=>'<th class="srt'+(k===CPL_SORT?' on':'')+'" data-k="'+k+'">'+l+(k===CPL_SORT?' ▼':'')+'</th>').join('')
       +'<th>予約件数<small>（計）</small></th><th>売上<small>（計・予約分）</small></th><th>リース＋保険<small>（計・全車）</small></th></tr></thead><tbody>'
