@@ -288,8 +288,8 @@ window.FIN=(function(){
     const P=plMonth(SP_PL,ym), vc=vehCost(SP_PL.V,ym), fee=Math.round(SP_PL.fee[ym]||0), sp={};
     R.forEach(r=>{const a=spPL(r.cat);sp[a]=(sp[a]||0)+r.amount;});
     const rows=[]; let T={sp:0,ac:0,ot:0,mn:0,pl:0}, bad=0;
-    PL.forEach(([a,k])=>{if(k==="calc"||a==="売上高")return;
-      const au=P.auto[a]||0, ot=k==="veh"?Math.round(vc[a==="リース料"?"lease":"ins"]):a==="支払手数料"?fee:k==="adop"?(P.o[a]||0):0;
+    PL.forEach(([a,k,x])=>{if(k==="calc"||a==="売上高")return;
+      const au=P.auto[a]||0, ot=k==="veh"?Math.round(vc[x]||0):a==="支払手数料"?fee:k==="adop"?(P.o[a]||0):0;
       const ac=(k==="mix"||k==="mnt"||k==="acc"||k==="veh"||(k==="auto"&&a==="支払手数料"))?au-ot:0, tot=P.o[a]||0, mn=tot-ac-ot, s=sp[a]||0;
       if(!ac&&!ot&&!mn&&!s)return;
       const ok=ac===s; if(!ok)bad++;
@@ -388,7 +388,7 @@ window.FIN=(function(){
   const spOrd=g=>Object.keys(g).sort((a,b)=>Math.abs(g[b].i)-Math.abs(g[a].i));
   // 車両リスト：車ごとのリース料・保険料（vehCost と同じ数え方。合計が vehCost と違えば⚠を出す）
   function vehCostRows(V,ym){const out=[];const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return out;
-    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),ls=(a||(f&&f<=ym))?leaseAt(v,ym):0,ins=a?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",lease:ls,ins,act:a});});return out;}
+    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),ls=(a||(f&&f<=ym))?leaseAt(v,ym):0,ins=a?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",lease:ls,ins,act:a,hdm:isHDM(v)});});return out;}
   function spendSum2(rows){
     const cur=ymNow(), M=pfMonths(SP_FY).filter(m=>m<=cur);
     if(!M.length)return '<div class="fn-empty">この期間はまだ始まっていません。</div>';
@@ -421,7 +421,7 @@ window.FIN=(function(){
           L.forEach(r=>{const pay=r.type==="card_pay"?'カード':'現金',oc=r.orig!==a?'（会計の科目：'+esc(r.orig)+(r.auto?'、内容から'+esc(r.cat)+'と判定':'')+'）':'';
             h+=row((+r.date.slice(5,7))+'/'+(+r.date.slice(8,10)),esc(r.what||'（内容未入力）')+'<span class="sv-oc">'+oc+'</span>',esc(r.payee||'—')+'・会計・'+pay,esc(r.payee||'—'),'<span class="sv-tg">会計</span> '+pay,r.amount,exOf(a,r.amount));});}
         else if(g==="veh"){h+=sg(a,c.v,c.i,c.e);
-          if(a==="リース料"||a==="保険料"){const R=vehCostRows(SP_PL.V,ym).filter(r=>a==="リース料"?r.lease:r.ins), tot=R.reduce((t,r)=>t+(a==="リース料"?r.lease:r.ins),0);
+          if(a==="リース料"||a==="保険料"||a==="業務委託費（HDM保険料分）"){const R=vehCostRows(SP_PL.V,ym).filter(r=>a==="リース料"?r.lease:(r.ins&&(a==="保険料"?!r.hdm:r.hdm))), tot=R.reduce((t,r)=>t+(a==="リース料"?r.lease:r.ins),0);
             R.sort((p,q)=>String(p.code).localeCompare(String(q.code))).forEach(r=>{const v=a==="リース料"?r.lease:r.ins;
               h+=row(m+'月分',esc(r.code)+(r.name?' '+esc(r.name):'')+(a==="リース料"&&!r.act?'（未稼働）':''),'車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
             if(Math.round(tot)!==c.v)h+=row('','<span class="red">⚠ 車ごとの合計 '+num(tot)+' がPLの額と違います</span>','','','',0,0);}
@@ -455,15 +455,15 @@ window.FIN=(function(){
   //   手入力が入っている科目（通信費・地代家賃・水道光熱費・広告宣伝費・給与手当）は mix のまま。同じ月に会計と手入力の両方がある時は照合欄に⚠️
   const PL=[
     ["売上高","auto"],["売上原価","man"],["粗利","calc"],
-    ["給与手当","mix",["給与手当"]],["賞与","man"],["賞与引当金繰入額","man"],["業務委託費（内部）","man"],["業務委託費（外部）","man"],
+    ["給与手当","mix",["給与手当"]],["賞与","man"],["賞与引当金繰入額","man"],["業務委託費（内部）","man"],["業務委託費（外部）","man"],["業務委託費（HDM保険料分）","veh","insH"],
     ["法定福利費","man"],["福利厚生費","man"],["外注費","mix",["外注費"]],["旅費交通費","mix",["旅費交通費"]],["調査費","man"],["通信費","mix",["通信費"]],
     ["交際費","man"],["会議費","man"],["減価償却費","man"],["地代家賃","mix",["駐車場代"]],["水道光熱費","mix",["水道光熱費"]],["広告宣伝費","mix",["広告宣伝費"]],
     ["消耗品費","mix",["消耗品費"]],["燃料費","mix",["燃料費"]],["支払手数料","auto",["支払手数料"]],["広告運用","adop"],["租税公課","mix",["租税公課"]],["諸会費","man"],["新聞図書費","man"],["教育研修費","man"],
-    ["リース料","veh","lease"],["保険料","veh","ins",["保険料"]],["車検","mnt","shaken",["車検費"]],["点検","mnt","tenken",["点検費"]],
+    ["リース料","veh","lease"],["保険料","veh","insB",["保険料"]],["車検","mnt","shaken",["車検費"]],["点検","mnt","tenken",["点検費"]],
     ["整備費用","mix",["車両整備費","修理費"]],["雑費","mix",["雑費","その他"]],
     ["販管費合計","calc"],["営業利益","calc"]];
   const PL_FIXED=new Set(["給与手当","賞与","賞与引当金繰入額","業務委託費（内部）","業務委託費（外部）",
-    "法定福利費","福利厚生費","通信費","減価償却費","地代家賃","租税公課","諸会費","新聞図書費","リース料","保険料"]);
+    "法定福利費","福利厚生費","通信費","減価償却費","地代家賃","租税公課","諸会費","新聞図書費","リース料","保険料","業務委託費（HDM保険料分）"]);
   const PL_COST_GROUPS={fixed:"固定費",variable:"変動費"};
   // 費用区分の切替は全端末共通（オーナー指示 2026-11-27「PCが正解」）：bt_plan_scenario の id='shared' 行の data.costGroups に
   // 「既定と違う科目だけ」を持つ。旧の端末保存（localStorage bt_pl_cost_groups）は読まずに消す。書くのは切り替えた1科目だけ。
@@ -550,7 +550,10 @@ window.FIN=(function(){
   // リース料＝未稼働の車も含めた全車（オーナー 2026-12-25「全て」）。ただし配車表で初めて稼働した月より前は、まだ来ていない車として数えない。
   // 保険料は今まで通り稼働車だけ（聞いたのはリース料だけ）
   function firstAct(V,code){const ks=Object.keys(V.K).sort();for(const k of ks){const m=V.K[k];if(m&&code in m&&m[code]!==false)return k;}return null;}
-  function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code);if(a||(f&&f<=ym))s.lease+=leaseAt(v,ym);if(a)s.ins+=costParts(v).ins;});return s;}
+  // 保険料はブランドで分ける（オーナー 2026-12-25「保険料から HDM分を引けますか？ そして 業務委託料にその分を回して 70とは別に」「(消費税は)たしません」）：
+  //   insB＝BUDDICAの稼働車→PLの保険料／insH＝HANDYMAN（brand='HDM'）の稼働車→PLの「業務委託費（HDM保険料分）」（消費税なし＝税込・税別同額）。ins は合計（数え方は今まで通り稼働車だけ）
+  const isHDM=v=>String(v.brand||"").toUpperCase()==="HDM";
+  function vehCost(V,ym){const s={lease:0,ins:0,insB:0,insH:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code);if(a||(f&&f<=ym))s.lease+=leaseAt(v,ym);if(a){const n=costParts(v).ins;s.ins+=n;if(isHDM(v))s.insH+=n;else s.insB+=n;}});return s;}
   // 1か月分の PL（行ごとの値）。サマリの「支出合計・損益」もここから出す（数字を別々に計算しない）
   const AD_OP=0.2;   // 広告運用の率（広告宣伝費に対して）
   function plMonth(D,ym){
@@ -579,7 +582,7 @@ window.FIN=(function(){
   // 税込・税別（オーナー指示 2026-12-25「税別税込どちらも表記に」PL・PLサマリ・サマリ）：o は今までどおり（ほかの画面が使う）。表示用に inc＝税込・ex＝税別 を別に作る。消費税10%。
   //   元の金額の扱い：予約の売上（返却月・予約＋予約外）＝税込（店舗KPI画面「予約時点の確定金額(税込)」）／会計・カードの支払い＝税込（実際に払った額）／手入力＝税込として扱う（業務委託費（外部）だけは税別で入力＝税込×1.1）／
   //   リース料＝車両リストの月額は税別（×1.1で税込）／消費税のかからない科目（給与・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。
-  const TAX=0.1, TAX_FREE=new Set(["給与手当","賞与","賞与引当金繰入額","法定福利費","減価償却費","租税公課","保険料"]);
+  const TAX=0.1, TAX_FREE=new Set(["給与手当","賞与","賞与引当金繰入額","法定福利費","減価償却費","租税公課","保険料","業務委託費（HDM保険料分）"]);
   // 手入力を税別で入れている科目（オーナー 2026-12-25「業務委託70万円」→「税別」）：入力欄の値はそのまま（税別）、税込＝×1.1。家賃など他の手入力は税込のまま（同日 家賃33万＝「税込」）
   const MAN_EX=new Set(["業務委託費（外部）"]);
   function plTax(o,vc){
@@ -635,7 +638,7 @@ window.FIN=(function(){
       return {group,monthly,monthlyEx,total:monthly.reduce((sum,n)=>sum+n,0),totalEx:monthlyEx.reduce((sum,n)=>sum+n,0)};
     });
     let h='<div class="fn-bar">'+pfSel("plFy",PL_FY)+'<button class="btn" id="plReload">🔄 最新に更新</button></div>'
-      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料＝車両リストの金額×<b>未稼働の車も含めた全車</b>（配車表で初めて稼働した月より前の車は数えません）／保険料＝車両リストの金額×その月の<b>稼働車だけ</b>／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
+      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料＝車両リストの金額×<b>未稼働の車も含めた全車</b>（配車表で初めて稼働した月より前の車は数えません）／保険料＝車両リストの金額×その月の<b>稼働車だけ</b>（BUDDICAの車の分。HANDYMANの車の分は「業務委託費（HDM保険料分）」の行へ移しています・消費税なし）／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
       +'<b class="lg m">会計</b> 業務APPの会計（出納帳の出金・カード）を科目ごとに反映。手入力欄に入れた分は上乗せ　<b class="lg w">手入力</b> PLの入力欄に入れる（自動にする定義が決まったら順次自動に）。<b class="lg m">会計</b><b class="lg w">手入力</b> の行は、会計の自動分（紫の数字）に入力欄の分を足します。支出タブの各月に、PLとの照合があります</div>'
       +TAX_NOTE;
     h+='<div class="fn-cost-totals" aria-label="期の費用区分別合計">'+groupRows.map(({group,total,totalEx})=>
