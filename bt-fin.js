@@ -1164,10 +1164,11 @@ window.FIN=(function(){
         +'<div class="fn-tw"><table class="fn-t fn-m fn-pl"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+(m===cur?'now':'')+'">'+m.slice(0,4)+'年'+(+m.slice(5))+'月</th>').join('')+'<th>合計</th></tr></thead><tbody>';
       // 行＝売上・原価・粗利・販管費・利益（オーナー 2026-12-04「売上 原価 粗利 固定費 変動費 利益」→「固定費 変動費→販管費」）
       // 税込・税別（オーナー 2026-12-25「PLサマりタブも」）：科目ごとに 税込・税別 の2行
-      [["売上","tot",o=>o["売上高"]],["原価","",o=>o["売上原価"]],["粗利","tot",o=>o["粗利"]],["販管費","",o=>o["販管費合計"]],["利益","tot pf",o=>o["営業利益"]]].forEach(([n,cls,f])=>{
+      // 販管費の下に「うちリース料」（オーナー 2026-12-25「PLサマリにリース料を販管費下にハイライトで追加」）：販管費の内数。PLのリース料の行と同じ額（税込＝車両リストの月額×1.1）。合計・利益の計算には足さない
+      [["売上","tot",o=>o["売上高"]],["原価","",o=>o["売上原価"]],["粗利","tot",o=>o["粗利"]],["販管費","",o=>o["販管費合計"]],["└ うちリース料","pls-ls",o=>o["リース料"]],["利益","tot pf",o=>o["営業利益"]]].forEach(([n,cls,f])=>{
         [["inc","税込"],["ex","税別"]].forEach(([b,lb])=>{const vs=R.map(r=>Math.round(f(r[b])||0)), t=vs.reduce((s,v)=>s+v,0);
           h+='<tr class="'+cls+(b==="ex"?' txr':'')+'"><th>'+n+' <small class="txl">'+lb+'</small></th>'+vs.map(v=>cell(v)).join('')+cell(t,true)+'</tr>';});});
-      h+='</tbody></table></div>'+TAX_NOTE+'<div class="fn-note">PL タブと同じ数字です。売上＝売上高、原価＝売上原価、販管費＝販管費合計、利益＝営業利益。金額の入力・修正は PL タブで行います。</div>';
+      h+='</tbody></table></div>'+TAX_NOTE+'<div class="fn-note">PL タブと同じ数字です。売上＝売上高、原価＝売上原価、販管費＝販管費合計、利益＝営業利益。「うちリース料」は販管費に含まれる額（PLのリース料の行と同じ）で、利益の計算に二重には入れていません。金額の入力・修正は PL タブで行います。</div>';
       body.innerHTML=h;
       $("plsFy").onchange=e=>{PLS_FY=+e.target.value;showPLS();};
       $("plsReload").onclick=showPLS;
