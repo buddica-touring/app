@@ -211,37 +211,52 @@ window.FIN=(function(){
       +'<button class="sp-tab'+(SP_TAB==="year"?' on':'')+'" data-sp="year">📅 年間（月×科目）</button></div><button class="btn" id="spReload">🔄 最新に更新</button></div>';
     h+=SP_TAB==="year"?spendYear(rows):spendMonth(rows,SP_TAB);
     h+='<div class="fn-note">出所：業務APPの「会計」タブ（bt_accounting）の出納帳の出金・カードの全件（予約外売上・立替金は含めない）。日付の月で集計。入力・修正は業務APPの会計で行うと、ここに自動で出ます。'
-      +'車検費・点検費には、科目が車両整備費・修理費でも内容に「車検」「半年点検」「12ヶ月点検」「法定点検」等がある支払いを含めます（PLと同じ見分け方、<span class="sp-auto">自動</span>印）。</div>';
+      +'月のタブには、PLの入力欄に入れた金額（<b class="lg w">手入力</b>、家賃・業務委託など）も並べます。入力欄には内容の記録がないので「内容の記録なし」と出します。車検費・点検費には、科目が車両整備費・修理費でも内容に「車検」「半年点検」「12ヶ月点検」「法定点検」等がある支払いを含めます（PLと同じ見分け方、<span class="sp-auto">→車検費</span>印）。</div>';
     body.innerHTML=h;
     body.querySelectorAll(".sp-tab").forEach(b=>b.onclick=()=>{SP_TAB=b.dataset.sp;renderSpend();});
     $("spReload").onclick=showSpend;
     const fy=$("spFy"); if(fy)fy.onchange=e=>{SP_FY=+e.target.value;renderSpend();};
   }
-  // 月のタブ：サマリ（合計・件数・カード/現金・前月比）→ 何にいくら（科目別・金額の大きい順）→ 科目ごとの明細
+  // 月のタブ：サマリ → 何にいくら（科目別・金額の大きい順・主な内容）→ PLとの照合 → 科目ごとの明細（全部開いた状態）
+  // オーナー指示 2026-12-25「支出タブには数字だけではなく科目やその内容など詳細も」「手動箇所も同様に」：
+  //   会計の支払い（自動）に加えて、PLの入力欄に入れた金額（手入力、bt_pl_manual）も科目つきで並べる。手入力には内容の欄がないので「内容の記録なし」と出す（推測で埋めない）。
+  //   会計と手入力は別の行として数える（PLでも 会計＋手入力 で足しているので二重にならない）。車両リストのリース料・保険料・OTA手数料などの「ほかの自動」は、PLとの照合の欄にだけ出す。
+  const spMan=ym=>((SP_PL&&SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0).map(r=>{const a=String(r.account||""),i=a.indexOf("/"),base=i>0?a.slice(0,i):a,sub=i>0?a.slice(i+1):"";
+    return {src:"man",cat:base,pl:base,date:"",what:sub?sub+'（'+base+'の枠）':'',payee:"",type:"",amount:+r.amount||0};});
+  const spItems=(rows,ym)=>rows.filter(r=>r.ym===ym).map(r=>Object.assign({src:"acct",pl:spPL(r.cat)},r)).concat(spMan(ym));
+  const SRC_B={acct:'<b class="lg a">自動</b>',man:'<b class="lg w">手入力</b>'};
   function spendMonth(rows,ym){
-    const R=rows.filter(r=>r.ym===ym), P=rows.filter(r=>r.ym===addYm(ym,-1)), m=+ym.slice(5), pm=+addYm(ym,-1).slice(5);
+    const I=spItems(rows,ym), PI=spItems(rows,addYm(ym,-1)), R=rows.filter(r=>r.ym===ym), m=+ym.slice(5), pm=+addYm(ym,-1).slice(5);
     const sum=(a,f)=>a.reduce((s,r)=>s+(f?(f(r)?r.amount:0):r.amount),0);
-    const tot=sum(R), ptot=sum(P), card=sum(R,r=>r.type==="card_pay"), cash=tot-card;
-    const byC={},nC={},pC={}; R.forEach(r=>{byC[r.cat]=(byC[r.cat]||0)+r.amount;nC[r.cat]=(nC[r.cat]||0)+1;}); P.forEach(r=>{pC[r.cat]=(pC[r.cat]||0)+r.amount;});
+    const tot=sum(I), ptot=sum(PI), ac=sum(I,r=>r.src==="acct"), mn=tot-ac, card=sum(I,r=>r.type==="card_pay"), cash=ac-card;
+    const byC={},nC={},pC={},srcC={}; I.forEach(r=>{byC[r.cat]=(byC[r.cat]||0)+r.amount;nC[r.cat]=(nC[r.cat]||0)+1;(srcC[r.cat]=srcC[r.cat]||{})[r.src]=(srcC[r.cat][r.src]||0)+r.amount;}); PI.forEach(r=>{pC[r.cat]=(pC[r.cat]||0)+r.amount;});
     const cats=spSort(Object.keys(byC),byC);
     const diff=(a,b)=>{const d=a-b;return d===0?'±0':(d>0?'+':'−')+num(Math.abs(d));};
-    const vm=sum(R,r=>r.cat==="車両整備費"||r.cat==="修理費"||r.cat==="車検費"||r.cat==="点検費");
+    const vm=sum(I,r=>r.cat==="車両整備費"||r.cat==="修理費"||r.cat==="車検費"||r.cat==="点検費");
+    const pct=v=>tot?Math.round(v/tot*1000)/10:0;
+    // 主な内容：その科目の内容を金額の大きい順に3つ（同じ内容はまとめて件数）。手入力は内容の記録なし
+    const mainOf=c=>{const g={};I.filter(r=>r.cat===c).forEach(r=>{const k=r.src==="man"?(r.what?r.what+'・内容の記録なし':'内容の記録なし'):(r.what||'（内容未入力）');const x=(g[k]=g[k]||{a:0,n:0,man:r.src==="man"});x.a+=r.amount;x.n++;});
+      const ks=Object.keys(g).sort((a,b)=>g[b].a-g[a].a), top=ks.slice(0,3).map(k=>'<span class="'+(g[k].man?'sp-nr':'')+'">'+esc(k)+(g[k].n>1?' ×'+g[k].n:'')+' '+num(g[k].a)+'</span>');
+      return top.join('、')+(ks.length>3?' ほか'+(ks.length-3)+'種':'');};
     let h='<div class="fn-cards" style="margin:4px 0 12px">'
-      +'<div class="fn-card"><span>'+m+'月の支出合計</span><b>'+yen(tot)+'</b><small>'+R.length+'件'+(P.length?'・前月（'+pm+'月）'+yen(ptot)+'より '+diff(tot,ptot):'')+'</small></div>'
-      +'<div class="fn-card"><span>うちカード</span><b>'+yen(card)+'</b><small>うち現金（出納帳） '+yen(cash)+'</small></div>'
-      +'<div class="fn-card"><span>いちばん大きい科目</span><b>'+(cats[0]?esc(cats[0]):'—')+'</b><small>'+(cats[0]?yen(byC[cats[0]])+'（'+Math.round(byC[cats[0]]/tot*100)+'%）':'')+'</small></div>'
+      +'<div class="fn-card"><span>'+m+'月の支出合計</span><b>'+yen(tot)+'</b><small>'+I.length+'件'+(PI.length?'・前月（'+pm+'月）'+yen(ptot)+'より '+diff(tot,ptot):'')+'</small></div>'
+      +'<div class="fn-card"><span>うち会計タブ（自動） '+SRC_B.acct+'</span><b>'+yen(ac)+'</b><small>カード '+yen(card)+'・現金 '+yen(cash)+'</small></div>'
+      +'<div class="fn-card"><span>うちPLの入力欄（手入力） '+SRC_B.man+'</span><b>'+yen(mn)+'</b><small>家賃・業務委託など会計にない分</small></div>'
+      +'<div class="fn-card"><span>いちばん大きい科目</span><b>'+(cats[0]?esc(cats[0]):'—')+'</b><small>'+(cats[0]?yen(byC[cats[0]])+'（'+Math.round(pct(byC[cats[0]]))+'%）':'')+'</small></div>'
       +'<div class="fn-card"><span>車の整備・修理・車検・点検</span><b>'+yen(vm)+'</b><small>車両整備費＋修理費＋車検費＋点検費</small></div></div>';
-    if(!R.length)return h+'<div class="fn-empty">'+m+'月の支出はまだ会計に入っていません。</div>';
-    h+='<div class="fn-h">何にいくら（'+m+'月・勘定科目別、金額の大きい順）</div><div class="fn-tw"><table class="fn-t sp-sum"><thead><tr><th>勘定科目</th><th>金額</th><th>割合</th><th>件数</th><th>前月（'+pm+'月）</th><th>前月比</th><th>PLの行</th></tr></thead><tbody>';
-    cats.forEach(c=>{const p=Math.round(byC[c]/tot*1000)/10;h+='<tr><th><a href="#sp-'+esc(c)+'" class="sp-jump" data-c="'+esc(c)+'">'+esc(c)+'</a></th><td class="b">'+num(byC[c])+'</td><td class="sp-bar"><i style="width:'+Math.max(1,p)+'%"></i><span>'+p+'%</span></td><td>'+nC[c]+'</td><td>'+(pC[c]?num(pC[c]):'')+'</td><td>'+(pC[c]!=null||byC[c]?diff(byC[c]||0,pC[c]||0):'')+'</td><td class="sp-pl">'+esc(spPL(c))+' <b class="lg a">自動</b></td></tr>';});
-    const gone=Object.keys(pC).filter(c=>!byC[c]); gone.forEach(c=>{h+='<tr class="sub"><th>'+esc(c)+'</th><td>0</td><td></td><td>0</td><td>'+num(pC[c])+'</td><td>'+diff(0,pC[c])+'</td><td class="sp-pl">'+esc(spPL(c))+'</td></tr>';});
-    h+='<tr class="tot"><th>支出合計</th><td>'+num(tot)+'</td><td>100%</td><td>'+R.length+'</td><td>'+(ptot?num(ptot):'')+'</td><td>'+diff(tot,ptot)+'</td><td></td></tr></tbody></table></div>';
+    if(!I.length)return h+'<div class="fn-empty">'+m+'月の支出はまだ会計にもPLの入力欄にも入っていません。</div>';
+    h+='<div class="fn-h">何にいくら（'+m+'月・勘定科目別、金額の大きい順）</div><div class="fn-tw"><table class="fn-t sp-sum"><thead><tr><th>勘定科目</th><th>金額</th><th>割合</th><th>件数</th><th>主な内容</th><th>前月（'+pm+'月）</th><th>前月比</th><th>PLの行</th></tr></thead><tbody>';
+    cats.forEach(c=>{const p=pct(byC[c]),S=srcC[c]||{};h+='<tr><th><a href="#sp-'+esc(c)+'" class="sp-jump" data-c="'+esc(c)+'">'+esc(c)+'</a> '+(S.acct!=null?SRC_B.acct:'')+(S.man!=null?SRC_B.man:'')+'</th><td class="b">'+num(byC[c])+'</td><td class="sp-bar"><i style="width:'+Math.max(1,p)+'%"></i><span>'+p+'%</span></td><td>'+nC[c]+'</td><td class="sp-main">'+mainOf(c)+'</td><td>'+(pC[c]?num(pC[c]):'')+'</td><td>'+diff(byC[c]||0,pC[c]||0)+'</td><td class="sp-pl">'+esc(I.find(r=>r.cat===c).pl)+'</td></tr>';});
+    Object.keys(pC).filter(c=>!byC[c]).forEach(c=>{h+='<tr class="sub"><th>'+esc(c)+'</th><td>0</td><td></td><td>0</td><td></td><td>'+num(pC[c])+'</td><td>'+diff(0,pC[c])+'</td><td class="sp-pl">'+esc(PI.find(r=>r.cat===c).pl)+'</td></tr>';});
+    h+='<tr class="tot"><th>支出合計</th><td>'+num(tot)+'</td><td>100%</td><td>'+I.length+'</td><td class="sp-main">会計（自動） '+num(ac)+'＋PLの入力欄（手入力） '+num(mn)+'</td><td>'+(ptot?num(ptot):'')+'</td><td>'+diff(tot,ptot)+'</td><td></td></tr></tbody></table></div>';
     h+=spendRecon(R,ym);
     h+='<div class="fn-h">明細（科目ごと・日付順）</div>';
-    cats.forEach(c=>{const L=R.filter(r=>r.cat===c);
-      h+='<details class="sp-det" id="sp-'+esc(c)+'"><summary><b>'+esc(c)+'</b><span>'+L.length+'件</span><em>'+yen(byC[c])+'</em></summary><div class="fn-tw"><table class="fn-t"><thead><tr><th>日付</th><th>内容</th><th>支払先</th><th>払い方</th><th>金額</th></tr></thead><tbody>'
-        +L.map(r=>'<tr><td>'+(+r.date.slice(5,7))+'/'+(+r.date.slice(8,10))+'</td><td class="sp-w">'+esc(r.what||'—')+(r.auto?' <span class="sp-auto" title="会計の科目は'+esc(r.orig)+'">自動</span>':'')+'</td><td class="sp-w">'+esc(r.payee||'—')+'</td><td>'+(r.type==="card_pay"?'カード':'現金')+'</td><td class="b">'+num(r.amount)+'</td></tr>').join('')
-        +'<tr class="tot"><td colspan="4">'+esc(c)+' 計</td><td>'+num(byC[c])+'</td></tr></tbody></table></div></details>';});
+    cats.forEach(c=>{const L=I.filter(r=>r.cat===c).sort((a,b)=>(a.src===b.src?0:a.src==="acct"?-1:1)||(a.date<b.date?-1:a.date>b.date?1:0));
+      h+='<details class="sp-det" open id="sp-'+esc(c)+'"><summary><b>'+esc(c)+'</b><span>'+L.length+'件</span><em>'+yen(byC[c])+'</em></summary><div class="fn-tw"><table class="fn-t"><thead><tr><th>日付</th><th>勘定科目</th><th>内容</th><th>支払先</th><th>出どころ</th><th>金額</th></tr></thead><tbody>'
+        +L.map(r=>r.src==="man"
+          ?'<tr class="sp-man"><td>'+m+'月分</td><td>'+esc(r.cat)+'</td><td class="sp-w"><span class="sp-nr">'+(r.what?esc(r.what)+'・':'')+'内容の記録なし</span></td><td class="sp-w">—</td><td>'+SRC_B.man+' PLの入力欄</td><td class="b">'+num(r.amount)+'</td></tr>'
+          :'<tr><td>'+(+r.date.slice(5,7))+'/'+(+r.date.slice(8,10))+'</td><td>'+esc(r.orig)+(r.auto?' <span class="sp-auto" title="内容から'+esc(r.cat)+'と判定">→'+esc(r.cat)+'</span>':'')+'</td><td class="sp-w">'+esc(r.what||'（内容未入力）')+'</td><td class="sp-w">'+esc(r.payee||'—')+'</td><td>'+SRC_B.acct+' 会計・'+(r.type==="card_pay"?'カード':'現金')+'</td><td class="b">'+num(r.amount)+'</td></tr>').join('')
+        +'<tr class="tot"><td colspan="5">'+esc(c)+' 計</td><td>'+num(byC[c])+'</td></tr></tbody></table></div></details>';});
     return h;
   }
   // 支出タブの科目 → PL の行（PL の定義 CAT2PL と同じ。割当のない科目は PL では雑費）
@@ -262,28 +277,31 @@ window.FIN=(function(){
       T.sp+=s;T.ac+=ac;T.ot+=ot;T.mn+=mn;T.pl+=tot;
       const kind=k==="man"?'<b class="lg w">手入力</b>':k==="mix"?'<b class="lg m">会計</b><b class="lg w">手入力</b>':'<b class="lg a">自動</b>';
       rows.push('<tr><th>'+esc(a)+' '+kind+'</th><td>'+(s?num(s):'')+'</td><td>'+(ac?num(ac):'')+'</td><td class="'+(ok?'ok':'ng')+'">'+(s||ac?(ok?'✓':'⚠ 差 '+num(ac-s)):'')+'</td><td>'+(ot?num(ot):'')+'</td><td>'+(mn?num(mn):'')+'</td><td class="b">'+num(tot)+'</td></tr>');});
-    const all=R.reduce((s,r)=>s+r.amount,0), allOk=T.ac===all&&!bad;
+    const all=R.reduce((s,r)=>s+r.amount,0), man=spMan(ym).reduce((s,r)=>s+r.amount,0), allOk=T.ac===all&&!bad&&T.mn===man;
     let h='<div class="fn-h">PLとの照合（'+m+'月・税込）</div>'
-      +'<div class="sp-chk '+(allOk?'ok':'ng')+'">'+(allOk?'✓ この月の支出 '+yen(all)+' は、PLに会計から自動で入った額 '+yen(T.ac)+' と一致しています。':'⚠ この月の支出 '+yen(all)+' と、PLに会計から自動で入った額 '+yen(T.ac)+' が違います（差 '+yen(T.ac-all)+'）。下の⚠の行を確かめてください。')+'</div>'
+      +'<div class="sp-chk '+(allOk?'ok':'ng')+'">'+(allOk?'✓ 一致：会計タブの支出 '+yen(all)+' ＝ PLに会計から自動で入った額、手入力 '+yen(man)+' ＝ PLの入力欄の額（合計 '+yen(all+man)+'）':'⚠ 不一致：会計タブの支出 '+yen(all)+'／PLの会計分 '+yen(T.ac)+'、手入力 '+yen(man)+'／PLの入力欄 '+yen(T.mn)+'。下の⚠の行を確かめてください。')+'</div>'
       +'<div class="fn-tw"><table class="fn-t sp-rc"><thead><tr><th>PLの行</th><th>支出タブ<br><small>会計・カード</small></th><th>PLに自動<br><small>会計から</small></th><th>一致</th><th>PLに自動<br><small>車両リスト・OTA手数料ほか</small></th><th>PLに手入力</th><th>PLの金額</th></tr></thead><tbody>'
       +rows.join('')
       +'<tr class="tot"><th>合計</th><td>'+num(T.sp)+'</td><td>'+num(T.ac)+'</td><td class="'+(allOk?'ok':'ng')+'">'+(allOk?'✓':'⚠')+'</td><td>'+num(T.ot)+'</td><td>'+num(T.mn)+'</td><td class="b">'+num(T.pl)+'</td></tr></tbody></table></div>'
       +'<div class="fn-note"><b class="lg a">自動</b> 会計・車両リスト・OTA手数料から自動で入る行　<b class="lg m">会計</b><b class="lg w">手入力</b> 会計の自動分にPLの手入力欄の分を足す行　<b class="lg w">手入力</b> PLの手入力欄だけの行（会計に科目がない）。'
-      +'「PLに手入力」はPLタブの入力欄の金額です（この支出タブには入りません）。PLの金額＝PLタブの税込の数字。'+(ym<PL_START+'-10'?'この月はPLの期（2026年10月〜）より前なので、PLタブには出ません。':'')+'</div>';
+      +'「PLに手入力」はPLタブの入力欄の金額です（支出タブでは<b class="lg w">手入力</b>の行として並びます）。PLの金額＝PLタブの税込の数字。'+(ym<PL_START+'-10'?'この月はPLの期（2026年10月〜）より前なので、PLタブには出ません。':'')+'</div>';
     return h;
   }
   // 年間のタブ：月×勘定科目の表（10月〜翌9月）
   function spendYear(rows){
     if(SP_FY==null)SP_FY=pfOf(ymNow()); const M=pfMonths(SP_FY), cur=ymNow(), A={};
-    rows.forEach(r=>{if(M.indexOf(r.ym)<0)return;const a=(A[r.cat]=A[r.cat]||{});const x=(a[r.ym]=a[r.ym]||{all:0,card:0,cash:0});x.all+=r.amount;x[r.type==="card_pay"?"card":"cash"]+=r.amount;});
+    const IT=rows.filter(r=>M.indexOf(r.ym)>=0).concat(...M.map(m=>spMan(m).map(r=>Object.assign({ym:m},r))));   // 会計＋PLの入力欄（手入力）
+    IT.forEach(r=>{const a=(A[r.cat]=A[r.cat]||{});const x=(a[r.ym]=a[r.ym]||{all:0,card:0,cash:0,man:0});x.all+=r.amount;x[r.src==="man"?"man":r.type==="card_pay"?"card":"cash"]+=r.amount;});
     const cell=(c,m,k)=>(A[c]&&A[c][m]&&A[c][m][k])||0, ct={}; Object.keys(A).forEach(c=>ct[c]=M.reduce((s,m)=>s+cell(c,m,"all"),0));
     const cats=spSort(Object.keys(A),ct), colTot=(m,k)=>cats.reduce((s,c)=>s+cell(c,m,k),0), gt=k=>M.reduce((s,m)=>s+colTot(m,k),0);
     let h='<div class="fn-bar">'+pfSel("spFy",SP_FY)+'</div><div class="fn-tw"><table class="fn-t fn-m"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+(m===cur?'now':'')+'">'+(+m.slice(5))+'月</th>').join('')+'<th>合計</th></tr></thead><tbody>';
     if(!cats.length)h+='<tr><td colspan="14" class="fn-empty">この期間の支出はまだありません</td></tr>';
-    cats.forEach(c=>{h+='<tr><th>'+esc(c)+'</th>'+M.map(m=>'<td>'+(cell(c,m,"all")?num(cell(c,m,"all")):'')+'</td>').join('')+'<td class="b">'+(ct[c]?num(ct[c]):'')+'</td></tr>';});
+    const SC={};IT.forEach(r=>{(SC[r.cat]=SC[r.cat]||{})[r.src||"acct"]=1;});
+    cats.forEach(c=>{h+='<tr><th>'+esc(c)+' '+(SC[c].acct?SRC_B.acct:'')+(SC[c].man?SRC_B.man:'')+'</th>'+M.map(m=>'<td>'+(cell(c,m,"all")?num(cell(c,m,"all")):'')+'</td>').join('')+'<td class="b">'+(ct[c]?num(ct[c]):'')+'</td></tr>';});
     h+='<tr class="tot"><th>支出合計</th>'+M.map(m=>'<td>'+num(colTot(m,"all"))+'</td>').join('')+'<td class="b">'+num(gt("all"))+'</td></tr>'
       +'<tr class="sub"><th>うちカード</th>'+M.map(m=>'<td>'+(colTot(m,"card")?num(colTot(m,"card")):'')+'</td>').join('')+'<td>'+num(gt("card"))+'</td></tr>'
-      +'<tr class="sub"><th>うち現金（出納帳）</th>'+M.map(m=>'<td>'+(colTot(m,"cash")?num(colTot(m,"cash")):'')+'</td>').join('')+'<td>'+num(gt("cash"))+'</td></tr>';
+      +'<tr class="sub"><th>うち現金（出納帳）</th>'+M.map(m=>'<td>'+(colTot(m,"cash")?num(colTot(m,"cash")):'')+'</td>').join('')+'<td>'+num(gt("cash"))+'</td></tr>'
+      +'<tr class="sub"><th>うちPLの入力欄（手入力）</th>'+M.map(m=>'<td>'+(colTot(m,"man")?num(colTot(m,"man")):'')+'</td>').join('')+'<td>'+num(gt("man"))+'</td></tr>';
     return h+'</tbody></table></div>';
   }
   document.addEventListener("click",ev=>{const a=ev.target.closest&&ev.target.closest(".sp-jump");if(!a)return;ev.preventDefault();const d=document.getElementById("sp-"+a.dataset.c);if(d){d.open=true;d.scrollIntoView({behavior:"smooth",block:"start"});}});
