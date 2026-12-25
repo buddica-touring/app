@@ -392,7 +392,7 @@ window.FIN=(function(){
   const spOrd=g=>Object.keys(g).sort((a,b)=>Math.abs(g[b].i)-Math.abs(g[a].i));
   // 車両リスト：車ごとのリース料・保険料（vehCost と同じ数え方。合計が vehCost と違えば⚠を出す）
   function vehCostRows(V,ym){const out=[];const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return out;
-    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),got=a||(f&&f<=ym),ls=got?leaseAt(v,ym):0,ins=(isHDM(v)?got:a)?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",lease:ls,ins,act:a,hdm:isHDM(v)});});return out;}
+    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),got=a||(f&&f<=ym),ls=got?leaseAt(v,ym):0,ins=(isHDM(v)?insOn(v,ym,got):a)?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",lease:ls,ins,act:a,hdm:isHDM(v)});});return out;}
   function spendSum2(rows){
     const cur=ymNow(), M=pfMonths(SP_FY).filter(m=>m<=cur);
     if(!M.length)return '<div class="fn-empty">この期間はまだ始まっていません。</div>';
@@ -557,7 +557,10 @@ window.FIN=(function(){
   // 保険料はブランドで分ける（オーナー 2026-12-25「保険料から HDM分を引けますか？ そして 業務委託料にその分を回して 70とは別に」「(消費税は)たしません」）：
   //   insB＝BUDDICAの稼働車→PLの保険料／insH＝HANDYMAN（brand='HDM'）の全車（オーナー 同日「HDM保険料は稼動未稼働で変えるな」・配車表で初めて稼働した月より前＝まだ来ていない車は数えない＝リース料と同じ）→PLの「業務委託費（HDM保険料分）」（消費税なし＝税込・税別同額）。ins は合計（数え方は今まで通り稼働車だけ）
   const isHDM=v=>String(v.brand||"").toUpperCase()==="HDM";
-  function vehCost(V,ym){const s={lease:0,ins:0,insB:0,insH:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code);const got=a||(f&&f<=ym);if(got)s.lease+=leaseAt(v,ym);const n=costParts(v).ins;if(a)s.ins+=n;if(isHDM(v)){if(got)s.insH+=n;}else if(a)s.insB+=n;});return s;}
+  // HDMの保険は配車表の稼働ではなく保険の期間で数える（オーナー 同日「HDM保険が毎月変わってるのか」：18台とも 2026-09-25/26 開始・2027-09 満期）。
+  //   その月に保険の期間がかかっていれば入れる。開始日が空の車だけ、リース料と同じ数え方（初めて稼働した月から）
+  const insOn=(v,ym,got)=>{const st=String(v.insurance_start||"").slice(0,10),en=String(v.insurance_end||"").slice(0,10);if(!/^\d{4}-\d{2}/.test(st))return !!got;return st.slice(0,7)<=ym&&(!/^\d{4}-\d{2}/.test(en)||en.slice(0,7)>=ym);};
+  function vehCost(V,ym){const s={lease:0,ins:0,insB:0,insH:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code);const got=a||(f&&f<=ym);if(got)s.lease+=leaseAt(v,ym);const n=costParts(v).ins;if(a)s.ins+=n;if(isHDM(v)){if(insOn(v,ym,got))s.insH+=n;}else if(a)s.insB+=n;});return s;}
   // 1か月分の PL（行ごとの値）。サマリの「支出合計・損益」もここから出す（数字を別々に計算しない）
   const AD_OP=0.2;   // 広告運用の率（広告宣伝費に対して）
   function plMonth(D,ym){
@@ -642,7 +645,7 @@ window.FIN=(function(){
       return {group,monthly,monthlyEx,total:monthly.reduce((sum,n)=>sum+n,0),totalEx:monthlyEx.reduce((sum,n)=>sum+n,0)};
     });
     let h='<div class="fn-bar">'+pfSel("plFy",PL_FY)+'<button class="btn" id="plReload">🔄 最新に更新</button></div>'
-      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料＝車両リストの金額×<b>未稼働の車も含めた全車</b>（配車表で初めて稼働した月より前の車は数えません）／保険料＝車両リストの金額×その月の<b>稼働車だけ</b>（BUDDICAの車の分。HANDYMANの車の分は「業務委託費（HDM保険料分）」の行へ移しています・消費税なし・HANDYMANの車は稼働・未稼働に関係なく全車、初めて稼働した月から）／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
+      +'<div class="fn-note"><b class="lg a">自動</b> 売上高＝サマリと同じ（返却月・予約＋予約外）＋売上枠（手入力）／支払手数料＝OTA手数料（HANDYMAN 18%・BUDDICA 16%）＋会計の支払手数料／広告運用＝広告宣伝費×20%／リース料＝車両リストの金額×<b>未稼働の車も含めた全車</b>（配車表で初めて稼働した月より前の車は数えません）／保険料＝車両リストの金額×その月の<b>稼働車だけ</b>（BUDDICAの車の分。HANDYMANの車の分は「業務委託費（HDM保険料分）」の行へ移しています・消費税なし・HANDYMANの車は稼働・未稼働に関係なく、保険の期間（開始日〜満期）がかかる月は全部）／車検・点検＝会計の科目「車検費」「点検費」＋車両整備費・修理費のうち内容に「車検」「半年点検」等がある支払い（自動で見分け。予算は使いません）／整備費用＝会計の車両整備費・修理費から車検・点検の分を除いた額　'
       +'<b class="lg m">会計</b> 業務APPの会計（出納帳の出金・カード）を科目ごとに反映。手入力欄に入れた分は上乗せ　<b class="lg w">手入力</b> PLの入力欄に入れる（自動にする定義が決まったら順次自動に）。<b class="lg m">会計</b><b class="lg w">手入力</b> の行は、会計の自動分（紫の数字）に入力欄の分を足します。支出タブの各月に、PLとの照合があります</div>'
       +TAX_NOTE;
     h+='<div class="fn-cost-totals" aria-label="期の費用区分別合計">'+groupRows.map(({group,total,totalEx})=>
