@@ -339,7 +339,7 @@ window.FIN=(function(){
     const yms=[...new Set(rows.map(r=>r.ym).concat([cur]).concat(((SP_PL&&SP_PL.manRows)||[]).filter(r=>r.amount!=null&&r.ym<=cur).map(r=>r.ym)))].sort();
     if(!SP_TAB||SP_TAB==="year"||yms.indexOf(SP_TAB)<0)SP_TAB=cur;
     const i=yms.indexOf(SP_TAB), ymL=m=>(+m.slice(0,4))+'年'+(+m.slice(5))+'月';
-    let h='<div class="sv-top"><div><b>支出</b><small>会計タブ（現金・カード）＋PLの手入力　円・大きい数字＝税込／下の小さい数字＝税別</small></div><div class="sv-ctl">'
+    let h='<div class="sv-top"><div><b>支出</b><small>PLの費用と同じ数字（会計タブ・車両リスト・OTA手数料・PLの手入力）　円・大きい数字＝税込／下の小さい数字＝税別</small></div><div class="sv-ctl">'
       +(SP_MODE==="m"?'<button class="btn sv-mv" data-d="-1"'+(i<=0?' disabled':'')+'>◀</button><span class="sv-ym">'+ymL(SP_TAB)+'</span><button class="btn sv-mv" data-d="1"'+(i>=yms.length-1?' disabled':'')+'>▶</button>':pfSel("spFy",SP_FY==null?(SP_FY=pfOf(cur)):SP_FY))
       +'<button class="btn" id="svCsv">CSV</button><button class="btn" id="svPdf">PDF（印刷）</button><button class="btn" id="spReload" title="最新に更新">🔄</button></div></div>'
       +'<div class="sv-seg"><button class="'+(SP_MODE==="s"?'on':'')+'" data-m="s">サマリ</button><button class="'+(SP_MODE==="m"?'on':'')+'" data-m="m">月次明細</button></div>';
@@ -366,12 +366,16 @@ window.FIN=(function(){
     const D=SP_PL; if(!D)return null;
     const P=plMonth(D,ym), vc=vehCost(D.V,ym), fee=Math.round(D.fee[ym]||0), G={acct:{},veh:{},man:{}};
     const items=rows.filter(r=>r.ym===ym).map(r=>Object.assign({pl:spPL(r.cat)},r));
+    if(ym<PL_START+'-10'){   // PLの期（2026年10月〜）より前：PLタブに出ない月なので、会計タブの分だけ（車両リスト・OTAの自動分は入れない）
+      items.forEach(r=>{const x=(G.acct[r.pl]=G.acct[r.pl]||{v:0,i:0,e:0});x.v+=r.amount;x.i+=r.amount;});Object.keys(G.acct).forEach(a=>G.acct[a].e=spEx(a,G.acct[a].v));
+      const sm=(g,f)=>Object.keys(G[g]).reduce((t,a)=>t+G[g][a][f],0);
+      return {P,vc,fee,G,items,sum:sm,T:{i:sm("acct","i"),e:sm("acct","e")},ok:true,pre:true};}
     PL.forEach(([a,k,x])=>{if(k==="calc"||a==="売上高")return;
       const v=P.o[a]||0; if(!v&&!items.some(r=>r.pl===a))return;
       const ot=k==="veh"?Math.round(vc[x]||0):a==="支払手数料"?fee:k==="adop"?v:0;
       const ac=(k==="mix"||k==="acc"||k==="mnt"||k==="veh"||a==="支払手数料")?(P.auto[a]||0)-ot:0, mn=v-ac-ot;
       const tf=TAX_FREE.has(a), f=p=>tf?p:Math.round(p/(1+TAX));
-      const parts={acct:{v:ac,i:ac,e:f(ac)},veh:{v:ot,i:a==="リース料"?Math.round(ot*(1+TAX)):ot,e:a==="リース料"?ot:f(ot)},man:{v:mn,i:mn,e:f(mn)}};
+      const mx=MAN_EX.has(a), parts={acct:{v:ac,i:ac,e:f(ac)},veh:{v:ot,i:a==="リース料"?Math.round(ot*(1+TAX)):ot,e:a==="リース料"?ot:f(ot)},man:{v:mn,i:mx?Math.round(mn*(1+TAX)):mn,e:mx?mn:f(mn)}};   // 業務委託費（外部）の手入力は税別で入っている（PLの plTax と同じ）
       const ks=Object.keys(parts).filter(g=>parts[g].v);
       if(ks.length){const big=ks.sort((p,q)=>Math.abs(parts[q].v)-Math.abs(parts[p].v))[0];
         parts[big].i+=(P.inc[a]||0)-ks.reduce((t,g)=>t+parts[g].i,0); parts[big].e+=(P.ex[a]||0)-ks.reduce((t,g)=>t+parts[g].e,0);}
@@ -391,7 +395,7 @@ window.FIN=(function(){
     if(!SP_PL)return '<div class="fn-empty">PLの数字を読めませんでした'+(SP_PLERR?'：'+esc(SP_PLERR):'')+'。🔄で読み直してください。</div>';
     const D=M.map(m=>Object.assign({m},spModel(rows,m))), cc=m=>m===cur?'cur':'';
     const line=(lbl,is,es,cls)=>{const ti=is.reduce((t,v)=>t+v,0),te=es.reduce((t,v)=>t+v,0);return '<tr class="'+(cls||'')+'"><td>'+lbl+'</td>'+is.map((v,j)=>spNX(v,es[j],cc(M[j]))).join('')+spNX(ti,te,'b')+'</tr>';};
-    const prev=addYm(M[0],-1), PM=prev>=PL_START+'-07'?spModel(rows,prev):null;
+    const prev=addYm(M[0],-1), PM=prev>=PL_START+'-10'?spModel(rows,prev):null;
     let h='<div class="fn-tw sv-tw"><table class="sv-t sv-s"><thead><tr><th>勘定科目</th>'+M.map(m=>'<th class="'+cc(m)+'"><a class="sv-go" data-ym="'+m+'" title="この月の明細を開く">'+(+m.slice(5))+'月</a></th>').join('')+'<th>期の合計</th></tr></thead><tbody>';
     h+=line('支出合計',D.map(d=>d.T.i),D.map(d=>d.T.e),'tt');
     h+='<tr class="s"><td>前月比</td>'+D.map((d,j)=>{const p=j?D[j-1].T.i:(PM?PM.T.i:0);return '<td class="n '+cc(d.m)+'">'+(p&&d.T.i?((d.T.i/p-1)*100>=0?'+':'')+((d.T.i/p-1)*100).toFixed(1)+'%':'–')+'</td>';}).join('')+'<td class="n">–</td></tr>';
@@ -399,12 +403,12 @@ window.FIN=(function(){
       h+=line(lb,D.map(d=>d.sum(g,"i")),D.map(d=>d.sum(g,"e")),'g');
       K.forEach(a=>{h+=line(esc(a),D.map(d=>d.G[g][a]?d.G[g][a].i:0),D.map(d=>d.G[g][a]?d.G[g][a].e:0),'s');});});
     h+='<tr class="g"><td>PLとの照合</td>'+D.map(d=>{const ok=d.ok&&spendRecon(rows.filter(r=>r.ym===d.m),d.m).indexOf('sp-chk ok')>=0;return '<td class="n '+cc(d.m)+' '+(ok?'ok':'ng')+'">'+(ok?'✓ 一致':'⚠ 差あり')+'</td>';}).join('')+'<td></td></tr>';
-    return h+'</tbody></table></div><div class="fn-note">・支出合計＝PLの支出合計（売上原価＋販管費合計）と同じ数字です。PLの計算をそのまま使い、PLの行を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「PLの手入力」に分けて並べています。'+(M[0]<PL_START+'-10'?'':'')+'<br>・税込・税別はPLと同じです（税別＝税込÷1.1。リース料は車両リストの月額が税別。給与手当・賞与・法定福利費・減価償却費・租税公課・保険料は同額）。<br>・月の見出しを押すと、その月の明細（月次明細）を開きます。</div>';
+    return h+'</tbody></table></div><div class="fn-note">・支出合計＝PLの支出合計（売上原価＋販管費合計）と同じ数字です。PLの計算をそのまま使い、PLの行を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「PLの手入力」に分けて並べています。'+(M[0]<PL_START+'-10'?'':'')+'<br>・税込・税別はPLと同じです（税別＝税込÷1.1。リース料は車両リストの月額、業務委託費（外部）の手入力は税別の金額なので税込＝×1.1。給与手当・賞与・法定福利費・減価償却費・租税公課・保険料は同額）。<br>・月の見出しを押すと、その月の明細（月次明細）を開きます。</div>';
   }
   function spendMonth2(rows,ym){
     const m=+ym.slice(5);
     if(!SP_PL)return '<div class="fn-empty">PLの数字を読めませんでした'+(SP_PLERR?'：'+esc(SP_PLERR):'')+'。🔄で読み直してください。</div>';
-    const X=spModel(rows,ym), G=X.G, E='<td class="h"></td><td class="h"></td>', exOf=(a,v)=>spEx(a,v);
+    const X=spModel(rows,ym), G=X.G, E='<td class="h"></td><td class="h"></td>', exOf=(a,v)=>spEx(a,v), mi=(a,v)=>MAN_EX.has(a)?Math.round(v*(1+TAX)):v, me=(a,v)=>MAN_EX.has(a)?v:spEx(a,v);
     const cnt=g=>g==="acct"?X.items.length:Object.keys(G[g]).length;
     let h='<div class="fn-tw sv-tw"><table class="sv-t sv-d"><thead><tr><th>日付</th><th>内容</th><th class="h">支払先</th><th class="h">出どころ</th><th>金額</th></tr></thead><tbody>';
     const sg=(a,v,i,e,btn)=>'<tr class="sg"><td colspan="2">'+esc(a)+(btn||'')+'</td>'+E+spNX(i,e)+'</tr>';
@@ -427,10 +431,11 @@ window.FIN=(function(){
         else{const MR=((SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0&&spBase(r.account)===a);
           h+=sg(a,c.v,c.i,c.e);
           MR.forEach(r=>{const L=Array.isArray(r.breakdown)?r.breakdown:[],amt=+r.amount||0,rest=amt-bkSum(L),btn=' <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(r.account)+'">'+(L.length?'内訳を直す':'内訳を書く')+'</button>';
-            h+=row(m+'月分','<b>'+esc(spLbl(r.account))+'</b>'+btn,'PLの手入力','—','<span class="sv-tg m">手入力</span> PL',amt,exOf(a,amt));
-            L.forEach(b=>{h+=row('','└ '+esc(b.t||'（内容なし）'),'内訳','–','<span class="sv-tg m">手入力</span> 内訳',+b.a||0,exOf(a,+b.a||0));});
-            if(L.length&&rest)h+=row('','└ 内訳なし（PLの金額との差）','内訳','–','<span class="sv-tg m">手入力</span> 内訳',rest,exOf(a,rest),'red');});}});});
-    h+='<tr class="tt"><td colspan="2">支出合計（＝PLの支出合計）</td>'+E+spNX(X.T.i,X.T.e)+'</tr></tbody></table></div>';
+            h+=row(m+'月分','<b>'+esc(spLbl(r.account))+'</b>'+btn,'PLの手入力','—','<span class="sv-tg m">手入力</span> PL',mi(a,amt),me(a,amt));
+            L.forEach(b=>{h+=row('','└ '+esc(b.t||'（内容なし）'),'内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,+b.a||0),me(a,+b.a||0));});
+            if(L.length&&rest)h+=row('','└ 内訳なし（PLの金額との差）','内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,rest),me(a,rest),'red');});}});});
+    h+='<tr class="tt"><td colspan="2">'+(X.pre?'支出合計（会計タブの分）':'支出合計（＝PLの支出合計）')+'</td>'+E+spNX(X.T.i,X.T.e)+'</tr></tbody></table></div>';
+    if(X.pre)return h+'<div class="fn-note">・この月はPLの期（2026年10月〜）より前で、PLタブに出ない月なので、会計タブ（現金の出金・カード）の分だけを並べています（車両リストのリース料・保険料、OTA手数料は入れていません）。</div>';
     const rc=spendRecon(rows.filter(r=>r.ym===ym),ym), ok=X.ok&&rc.indexOf('sp-chk ok')>=0;
     h+='<div class="sv-rc '+(ok?'ok':'ng')+'">PLとの照合（'+m+'月）：'+(ok?'✓ 一致（支出合計・会計タブの分・PLの手入力の分とも、PLタブの数字と同じ）':'⚠ 差があります')+'</div><details class="sv-rcd"'+(ok?'':' open')+'><summary>PLとの照合の中身</summary>'+rc+'</details>';
     return h+'<div class="fn-note">・科目の小計と支出合計はPLの数字そのものです（税込・税別とも）。1件ずつの税別は、その1件を÷1.1した額なので、足すと小計と1円ほど違うことがあります。<br>・内訳は「内訳を書く」で、内容・金額を何行でも書けます（PLの金額は変わりません）。<br>・会計タブの分は業務APPの会計タブ（現金の出金・カード）の全件、車両リストの分は車ごとの月額（リースは税別）、OTA手数料は予約サイト経由の売上×率です。</div>';
@@ -572,13 +577,16 @@ window.FIN=(function(){
     return {o,auto,inc:tx.inc,ex:tx.ex};
   }
   // 税込・税別（オーナー指示 2026-12-25「税別税込どちらも表記に」PL・PLサマリ・サマリ）：o は今までどおり（ほかの画面が使う）。表示用に inc＝税込・ex＝税別 を別に作る。消費税10%。
-  //   元の金額の扱い：予約の売上（返却月・予約＋予約外）＝税込（店舗KPI画面「予約時点の確定金額(税込)」）／会計・カードの支払い＝税込（実際に払った額）／手入力＝税込として扱う／
+  //   元の金額の扱い：予約の売上（返却月・予約＋予約外）＝税込（店舗KPI画面「予約時点の確定金額(税込)」）／会計・カードの支払い＝税込（実際に払った額）／手入力＝税込として扱う（業務委託費（外部）だけは税別で入力＝税込×1.1）／
   //   リース料＝車両リストの月額は税別（×1.1で税込）／消費税のかからない科目（給与・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。
   const TAX=0.1, TAX_FREE=new Set(["給与手当","賞与","賞与引当金繰入額","法定福利費","減価償却費","租税公課","保険料"]);
+  // 手入力を税別で入れている科目（オーナー 2026-12-25「業務委託70万円」→「税別」）：入力欄の値はそのまま（税別）、税込＝×1.1。家賃など他の手入力は税込のまま（同日 家賃33万＝「税込」）
+  const MAN_EX=new Set(["業務委託費（外部）"]);
   function plTax(o,vc){
     const inc={}, ex={};
     Object.keys(o).forEach(a=>{if(a.charAt(0)==="_"||typeof o[a]!=="number")return;const b=a.split("/")[0],v=o[a];
       if(TAX_FREE.has(b)){inc[a]=v;ex[a]=v;}
+      else if(MAN_EX.has(b)){inc[a]=Math.round(v*(1+TAX));ex[a]=v;}
       else if(b==="リース料"){const ls=Math.round((vc&&vc.lease)||0);inc[a]=Math.round(ls*(1+TAX))+(v-ls);ex[a]=ls+Math.round((v-ls)/(1+TAX));}
       else{inc[a]=v;ex[a]=Math.round(v/(1+TAX));}});
     [inc,ex].forEach(t=>{t["粗利"]=t["売上高"]-t["売上原価"];
@@ -613,7 +621,7 @@ window.FIN=(function(){
   // 税込・税別の表示：大きい数字＝税込、下の小さい数字＝税別（PL・PLサマリ共通）
   const pv=(v,calc)=>calc&&v<0?'('+num(-v)+')':num(v);
   const txLine=(v,ve,calc)=>v===ve&&!v?'':'<div class="tx">税別 '+pv(ve,calc)+'</div>';
-  const TAX_NOTE='<div class="fn-note"><b>税込・税別</b> 大きい数字＝税込、下の小さい数字（税別）＝税抜き（消費税10%）。予約の売上・会計・カードの支払い・手入力＝税込の金額として扱い、税別＝÷1.1／リース料は車両リストの月額が税別なので税込＝×1.1／消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。</div>';
+  const TAX_NOTE='<div class="fn-note"><b>税込・税別</b> 大きい数字＝税込、下の小さい数字（税別）＝税抜き（消費税10%）。予約の売上・会計・カードの支払い・手入力＝税込の金額として扱い、税別＝÷1.1（業務委託費（外部）の手入力だけは税別の金額＝税込は×1.1）／リース料は車両リストの月額が税別なので税込＝×1.1／消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。</div>';
   async function showPL(){
     const body=$("finPL"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
@@ -640,7 +648,7 @@ window.FIN=(function(){
       R.forEach((r,i)=>{const m=M[i],v=r.inc[a]||0,ve=r.ex[a]||0;
         if((k==="man"||k==="mix")&&!FR[a]){const mv=PLD.MAN[m+':'+a], au=r.auto[a]||0;
           h+='<td>'+(k==="mix"&&au?'<div class="au" title="会計・カードの合計（自動）"><i>会計</i>'+num(au)+'</div>':'')+(CAN_EDIT?'<input class="fn-in pl" inputmode="numeric" data-ym="'+m+'" data-ac="'+esc(a)+'" value="'+(mv!=null?num(mv):'')+'">':(mv!=null?num(mv):''))+bkBtn(m,a,mv)
-            +(v?(k==="mix"&&au&&mv!=null?'<div class="tx">計 '+num(v)+'</div>':'')+txLine(v,ve):'')+'</td>';}
+            +(v?(k==="mix"&&au&&mv!=null?'<div class="tx">計 '+num(v)+'</div>':'')+(MAN_EX.has(a)?'<div class="tx"><b>税込 '+num(v)+'</b>（入力は税別）</div>':'')+txLine(v,ve):'')+'</td>';}
         else h+='<td class="'+(v<0?'neg':'')+'">'+pv(v,k==="calc")+txLine(v,ve,k==="calc")+'</td>';});
       h+='<td class="b'+(tot<0?' neg':'')+'">'+pv(tot,true)+txLine(tot,totEx,true)+'</td></tr>';
       if(FR[a]){
