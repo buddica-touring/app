@@ -21,6 +21,8 @@ window.FIN=(function(){
   // 月額の換算＝配車表の車両マスタと同じ式（保険・リースは月額／車検は1回の費用÷12＝1年車検／点検は半年点検1回の費用÷6）
   const COST=[["lease_monthly","リース","月額",1],["insurance_annual","保険","月額",1],["shaken_cost","車検予算","1回",1/12],["tenken_cost","点検予算","半年1回",1/6]];
   const monthlyOf=v=>COST.reduce((s,[k,,,f])=>s+(+v[k]||0)*f,0);
+  // 月ごとのリース料（オーナー指示 2026-12-25「各所最新のリース料にしてほしい 1月分から」）：lease_hist＝[{until:"YYYY-MM",amount}]。その月が until 以前なら履歴の額、どれにも当たらなければ今の lease_monthly
+  const leaseAt=(v,ym)=>{const h=Array.isArray(v.lease_hist)?v.lease_hist.filter(x=>x&&/^\d{4}-\d{2}$/.test(x.until)).sort((a,b)=>a.until<b.until?-1:1):[];for(const x of h)if(ym<=x.until)return +x.amount||0;return +v.lease_monthly||0;};
   const costParts=v=>({lease:+v.lease_monthly||0,ins:+v.insurance_annual||0,shaken:(+v.shaken_cost||0)/12,tenken:(+v.tenken_cost||0)/6});
 
   async function session(){try{const {data}=await sb.auth.getSession();return data&&data.session||null;}catch(e){return null;}}
@@ -312,7 +314,7 @@ window.FIN=(function(){
     return {sales:(mtg&&mtg.data)||{},gen:mtg&&mtg.generated,fee:SP,A:acctAgg(acct),V,MAN,MXK,MXC,manRows:man};
   }
   // 稼働フラグの記録が始まる前の月（開店前）は車両費を出さない。記録が終わった先の月は今の車で見込む
-  function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{if(!isAct(V,ym,v.code))return;const p=costParts(v);s.lease+=p.lease;s.ins+=p.ins;});return s;}
+  function vehCost(V,ym){const s={lease:0,ins:0};const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return s;fleetOf(V,ym).forEach(v=>{if(!isAct(V,ym,v.code))return;const p=costParts(v);s.lease+=leaseAt(v,ym);s.ins+=p.ins;});return s;}
   // 1か月分の PL（行ごとの値）。サマリの「支出合計・損益」もここから出す（数字を別々に計算しない）
   const AD_OP=0.2;   // 広告運用の率（広告宣伝費に対して）
   function plMonth(D,ym){
@@ -635,7 +637,7 @@ window.FIN=(function(){
     const cls=new Set(V.classes.map(c=>c.id));
     // 対象＝期間中に配車表に出た車＋売上のある車（クラス表にあるクラスの車）
     const list=V.vs.filter(v=>cls.has(v.type)&&(inFleet[v.code]||months.some(m=>S[v.code]&&S[v.code][m])));
-    const cell=(v,m)=>{const s=(S[v.code]||{})[m]||{sales:0,days:0,n:0},fr=(inFleet[v.code]||{})[m]||0,on=fr>0,cost=on?Math.round(((+v.lease_monthly||0)+(+v.insurance_annual||0))*fr):0;return {days:s.days,sales:s.sales,cost,gp:s.sales-cost,on};};
+    const cell=(v,m)=>{const s=(S[v.code]||{})[m]||{sales:0,days:0,n:0},fr=(inFleet[v.code]||{})[m]||0,on=fr>0,cost=on?Math.round((leaseAt(v,m)+(+v.insurance_annual||0))*fr):0;return {days:s.days,sales:s.sales,cost,gp:s.sales-cost,on};};
     const zero=()=>({days:0,sales:0,cost:0,gp:0});
     const add=(a,b)=>{a.days+=b.days;a.sales+=b.sales;a.cost+=b.cost;a.gp+=b.gp;return a;};
     const sumOf=(vs,m)=>vs.reduce((a,v)=>add(a,cell(v,m)),zero());
@@ -684,7 +686,7 @@ window.FIN=(function(){
     const vt={}; V.vs.forEach(v=>vt[v.code]=v);
     const z=()=>({cars:0,eq:0,adj:0,n:0,sales:0,cost:0,rd:0,ad:0});
     const C={}; V.classes.forEach(c=>{C[c.id]={c,m:{}};months.forEach(m=>C[c.id].m[m]=z());});
-    months.forEach(m=>{fleetOf(V,m).forEach(v=>{const x=C[v.type]&&C[v.type].m[m];if(!x)return;const f=opFrac(v,m);if(f<=0)return;x.cars++;x.eq+=f;x.cost+=((+v.lease_monthly||0)+(+v.insurance_annual||0))*f;
+    months.forEach(m=>{fleetOf(V,m).forEach(v=>{const x=C[v.type]&&C[v.type].m[m];if(!x)return;const f=opFrac(v,m);if(f<=0)return;x.cars++;x.eq+=f;x.cost+=(leaseAt(v,m)+(+v.insurance_annual||0))*f;
         if(f<1)x.adj+=Math.round(dimOf(m)*(1-f));});   // 稼働開始日より前の日は台数・原価・稼働可能日から除く（日割り）
       const u=(mtg[m]&&mtg[m].util)||{}; Object.keys(u).forEach(k=>{const x=C[k]&&C[k].m[m];if(x){x.rd+=+u[k].rd||0;x.ad+=+u[k].ad||0;}});
       Object.values(C).forEach(o=>{const x=o.m[m];x.ad=Math.max(0,x.ad-x.adj);});});
