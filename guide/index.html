@@ -852,23 +852,23 @@ var LICT={
 };
 function _lict(){ return LICT[LANG]||LICT.ja; }
 var LIC_NG=0; /* ★2026-12-23 nosh：免許証を確認できなかった回数（確認できたら0）。1回＝もう一度アップロード／2回以上＝運営から連絡 */
-var LIC_NGT={ja:['免許証の画像を確認できませんでした。もう一度アップロードしてください。','免許証の画像を確認できませんでした。運営からご連絡します。'],en:["We couldn't verify your license image. Please upload it again.","We couldn't verify your license image. Our staff will contact you."],zh:['無法確認您的駕照圖片，請重新上傳。','無法確認您的駕照圖片，我們的工作人員將與您聯繫。'],ko:['면허증 이미지를 확인할 수 없습니다. 다시 업로드해 주세요.','면허증 이미지를 확인할 수 없습니다. 담당자가 연락드리겠습니다.']};
+var LIC_NGT={ja:['免許証の画像を確認できませんでした。もう一度アップロードしてください。','仮登録済み'],en:["We couldn't verify your license image. Please upload it again.","Provisionally registered"],zh:['無法確認您的駕照圖片，請重新上傳。','已暫時登錄'],ko:['면허증 이미지를 확인할 수 없습니다. 다시 업로드해 주세요.','임시 등록됨']};
 function renderLicCard(cnt,drv,ng){
   if(typeof cnt==='number'){LIC_CNT=cnt;LIC_READY=true;}
   if(typeof drv==='number'){LIC_DRV=drv;}
   if(typeof ng==='number'){LIC_NG=ng;}
   var card=document.getElementById('licCard'); if(!card)return;
   card.style.display='block';
-  var T=_lict(), done=(LIC_CNT>0&&!LIC_NG), ngT=LIC_NG?(LIC_NGT[LANG]||LIC_NGT.ja)[LIC_NG>=2?1:0]:'';
+  var T=_lict(), done=(LIC_CNT>0&&LIC_NG!==1), pv=(LIC_CNT>0&&LIC_NG>=2), ngT=LIC_NG?(LIC_NGT[LANG]||LIC_NGT.ja)[LIC_NG>=2?1:0]:'';
   var head=document.getElementById('licHead'); if(head)head.textContent=T.head;
-  var chip=document.getElementById('licDoneChip'); if(chip){chip.textContent=T.chip; chip.style.display=done?'inline-block':'none';}
+  var chip=document.getElementById('licDoneChip'); if(chip){chip.textContent=pv?(LIC_NGT[LANG]||LIC_NGT.ja)[1]:T.chip; chip.style.display=done?'inline-block':'none';}
   if(done)card.classList.add('signed');
   var la=document.getElementById('licAlert');
   if(la){ if(done||RO||!LIC_READY){ la.style.display='none'; } else { la.innerHTML='<div class="la-ic">🪪</div><div class="la-tx"><b>⚠️ '+T.a_title+'</b><span>'+(ngT||T.a_body)+'</span></div><div class="la-go">'+T.a_btn+'</div>'; la.style.display='flex'; } }
   var body=document.getElementById('licBody');
   var rows='';
   for(var i=0;i<LIC_ROWS;i++){ rows+=_licRowHTML(i); }
-  body.innerHTML=(done
+  body.innerHTML=(pv?'<div style="background:#fef3c7;border:1.5px solid #f59e0b;border-radius:10px;padding:11px 13px;margin-bottom:10px;color:#b45309;font-weight:800;font-size:14px">'+ngT+'</div>':done
       ?'<div style="background:#dcfce7;border:1.5px solid #86efac;border-radius:10px;padding:11px 13px;margin-bottom:10px;color:#15803d;font-weight:800;font-size:14px">'+T.done+(LIC_DRV>0?'<div style="font-weight:800;font-size:13px;margin-top:4px;color:#166534">'+({ja:'登録人数：'+LIC_DRV+'名',en:'Registered drivers: '+LIC_DRV,zh:'已登記人數：'+LIC_DRV+'名',ko:'등록 인원: '+LIC_DRV+'명'}[LANG]||('登録人数：'+LIC_DRV+'名'))+'</div>':'')+'<div style="font-weight:600;font-size:12px;margin-top:3px">'+T.done2+'</div></div>'
       :ngT?'<div style="background:#fef3c7;border:1.5px solid #f59e0b;border-radius:10px;padding:11px 13px;margin-bottom:10px;color:#b45309;font-weight:800;font-size:14px">'+ngT+'</div>':'<div style="font-size:13px;color:#444;margin-bottom:10px;line-height:1.6">'+T.desc+'</div>')
     +'<div id="licRegBox"></div><div id="licRows">'+rows+'</div>'
