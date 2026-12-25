@@ -352,8 +352,11 @@ window.FIN=(function(){
       +(SP_MODE==="m"?'<button class="btn sv-mv" data-d="-1"'+(i<=0?' disabled':'')+'>◀</button><span class="sv-ym">'+ymL(SP_TAB)+'</span><button class="btn sv-mv" data-d="1"'+(i>=yms.length-1?' disabled':'')+'>▶</button>':pfSel("spFy",SP_FY==null?(SP_FY=pfOf(cur)):SP_FY))
       +'<button class="btn" id="svCsv">CSV</button><button class="btn" id="svPdf">PDF（印刷）</button><button class="btn" id="spReload" title="最新に更新">🔄</button></div></div>'
       +'<div class="sv-seg"><button class="'+(SP_MODE==="s"?'on':'')+'" data-m="s">サマリ</button><button class="'+(SP_MODE==="m"?'on':'')+'" data-m="m">月次明細</button></div>';
+    // 月のタブ（オーナー 2026-12-25「月次明細がなぜ12月しかない」）：支出のある月をすべて一列に並べ、押せばその月に切り替わる（iPhoneでは折り返して全部見える）
+    if(SP_MODE==="m")h+='<div class="sv-mt">'+yms.map((m,j)=>'<button class="'+(m===SP_TAB?'on':'')+'" data-ym="'+m+'">'+(j===0||m.slice(5)==="01"?(+m.slice(0,4))+'年':'')+(+m.slice(5))+'月</button>').join('')+'</div>';
     h+=SP_MODE==="m"?spendMonth2(rows,SP_TAB):spendSum2(rows);
     body.innerHTML=h;
+    body.querySelectorAll(".sv-mt button").forEach(b=>b.onclick=()=>{SP_TAB=b.dataset.ym;renderSpend();});
     body.querySelectorAll(".sv-seg button").forEach(b=>b.onclick=()=>{SP_MODE=b.dataset.m;renderSpend();});
     body.querySelectorAll(".sv-mv").forEach(b=>b.onclick=()=>{const j=i+(+b.dataset.d);if(yms[j]){SP_TAB=yms[j];renderSpend();}});
     body.querySelectorAll(".sv-go").forEach(b=>b.onclick=()=>{SP_TAB=b.dataset.ym;SP_MODE="m";renderSpend();});
