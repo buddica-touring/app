@@ -395,7 +395,7 @@ window.FIN=(function(){
   const spOrd=g=>Object.keys(g).sort((a,b)=>Math.abs(g[b].i)-Math.abs(g[a].i));
   // 車両リスト：車ごとのリース料・保険料（vehCost と同じ数え方。合計が vehCost と違えば⚠を出す）
   function vehCostRows(V,ym){const out=[];const k0=Object.keys(V.K).sort()[0];if(!k0||ym<k0)return out;
-    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),got=a||(f&&f<=ym),ls=got?leaseAt(v,ym):0,ins=(isHDM(v)?insOn(v,ym,got):a)?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",lease:ls,ins,act:a,hdm:isHDM(v)});});return out;}
+    fleetOf(V,ym).forEach(v=>{const a=isAct(V,ym,v.code),f=a?null:firstAct(V,v.code),got=a||(f&&f<=ym),ls=got?leaseAt(v,ym):0,ins=(isHDM(v)?insOn(v,ym,got):a)?costParts(v).ins:0;if(ls||ins)out.push({code:v.code,name:v.name||"",plate:v.plate_no||"",chassis:String(v.chassis_no||"").trim(),lease:ls,ins,act:a,hdm:isHDM(v)});});return out;}
   // 科目の見出し（月次明細の小計行・サマリの絞り込みで共通）
   function spSubLbl(g,a,X){const kd=spKind(g,a);if(kd==="acct")return a+'　'+X.items.filter(r=>r.pl===a).length+'件';return a+(g==="itaku"?(kd==="veh"?'　〔自動・車両リスト〕':'　〔手入力〕'):'');}
   // 科目の中身（1件ずつ）：会計＝1件ずつ／リース料・保険料・HDM保険料分＝車ごと／手数料＝ブランドごと／広告運用＝計算式／手入力＝入力と内訳
@@ -406,8 +406,9 @@ window.FIN=(function(){
         R((+r.date.slice(5,7))+'/'+(+r.date.slice(8,10)),esc(r.what||'（内容未入力）')+'<span class="sv-oc">'+oc+'</span>',esc(r.payee||'—')+'・会計・'+pay,esc(r.payee||'—'),'<span class="sv-tg">会計</span> '+pay,r.amount,spEx(a,r.amount));});}
     else if(kd==="veh"){
       if(a==="リース料"||a==="保険料"||a==="業務委託費（HDM保険料分）"){const L=vehCostRows(SP_PL.V,ym).filter(r=>a==="リース料"?r.lease:(r.ins&&(a==="保険料"?!r.hdm:r.hdm))), tot=L.reduce((t,r)=>t+(a==="リース料"?r.lease:r.ins),0);
-        L.sort((p,q)=>String(p.code).localeCompare(String(q.code))).forEach(r=>{const v=a==="リース料"?r.lease:r.ins;
-          R(m+'月分',esc(r.code)+(r.name?' '+esc(r.name):'')+((a==="リース料"||a==="業務委託費（HDM保険料分）")&&!r.act?'（未稼働）':''),'車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
+        // 車ごとの表示（オーナー 2026-12-25「車体番号と車名」）：車名＋ナンバーを大きく、その下に車体番号（bt_vehicles.chassis_no、無ければ specs.shatai_no）。管理用の番号は出さない。並びは車名→ナンバー
+        L.sort((p,q)=>String(p.name).localeCompare(String(q.name),"ja")||String(p.plate).localeCompare(String(q.plate))).forEach(r=>{const v=a==="リース料"?r.lease:r.ins;
+          R(m+'月分','<b>'+esc(r.name||'（車名なし）')+(r.plate?' '+esc(r.plate):'')+'</b>'+((a==="リース料"||a==="業務委託費（HDM保険料分）")&&!r.act?'（未稼働）':'')+'<span class="sv-ch">'+(r.chassis?'車体番号 '+esc(r.chassis):'<span class="red">車体番号の記録なし</span>')+'</span>','車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
         if(c&&Math.round(tot)!==c.v)R('','<span class="red">⚠ 車ごとの合計 '+num(tot)+' がPLの額と違います</span>','','','',0,0);}
       else if(a==="支払手数料"){const B=(SP_PL.feeB||{})[ym]||{};
         [["HANDYMAN",B.h,FEE_H],["BUDDICA",B.b,FEE_B],["OTA（ブランド別なし）",B.ota,FEE_H]].forEach(([n,rev,rt])=>{if(!rev)return;const v=Math.round(rev*rt);R(m+'月分',n+' の予約サイト経由の売上 '+num(rev)+' × '+Math.round(rt*100)+'%','OTA手数料','—','<span class="sv-tg">自動</span> OTA',v,Math.round(v/(1+TAX)));});}
