@@ -337,7 +337,8 @@ window.FIN=(function(){
   function spItems2(rows,ym){   // 会計（PLの行でまとめる）と手入力（PLの科目そのまま）
     const I=spItems(rows,ym), man=((SP_PL&&SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0);
     const A=I.filter(r=>r.src==="acct").map(r=>Object.assign({key:r.pl},r));
-    const M=man.map(r=>({src:"man",key:String(r.account),amount:+r.amount||0,bk:Array.isArray(r.breakdown)?r.breakdown:[],ac:String(r.account)}));
+    const xi=(a,v)=>MAN_EX.has(spBase(a))?Math.round((+v||0)*(1+TAX)):(+v||0);   // 税別で入れた手入力は表示を税込に（税別＝÷1.1で元の値に戻る）
+    const M=man.map(r=>({src:"man",key:String(r.account),amount:xi(r.account,r.amount),bk:Array.isArray(r.breakdown)?r.breakdown.map(b=>Object.assign({},b,{a:xi(r.account,b.a)})):[],ac:String(r.account)}));
     return {A,M};
   }
   function spGroup(L){const g={};L.forEach(r=>{const x=(g[r.key]=g[r.key]||{v:0,n:0,L:[]});x.v+=r.amount;x.n++;x.L.push(r);});
@@ -384,7 +385,7 @@ window.FIN=(function(){
     h+=line('PLの手入力',MV,ME,'g');
     keys("mn").forEach(k=>{h+=line(esc(spLbl(k)),D.map(d=>d.mn[k]?d.mn[k].v:0),D.map(d=>d.mn[k]?d.mn[k].e:0),'s');});
     h+='<tr class="g"><td>PLとの照合</td>'+D.map(d=>{if(d.m<PL_START+'-10'||!SP_PL)return '<td class="n '+cc(d.m)+'">–</td>';const ok=spendRecon(d.R,d.m).indexOf('sp-chk ok')>=0;return '<td class="n '+cc(d.m)+' '+(ok?'ok':'ng')+'">'+(ok?'✓ 一致':'⚠ 差あり')+'</td>';}).join('')+'<td></td></tr>';
-    return h+'</tbody></table></div><div class="fn-note">・月の見出しを押すと、その月の明細（月次明細）を開きます。会計タブの支出は日付の月で計上し、PLの行と同じ科目にまとめています（車両整備費・修理費＝整備費用、内容に「車検」「半年点検」等＝車検・点検）。PLの手入力はPLタブの入力欄の金額です。<br>・税別＝税込÷1.1（PLと同じ）。消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。<br>・車両リストのリース料・保険料、OTA手数料はPLにだけ出ます。照合が「⚠ 差あり」のときは月次明細の下の「PLとの照合の中身」を開いてください。'+(SP_PLERR?'<br>・PLの数字を読めませんでした：'+esc(SP_PLERR):'')+'</div>';
+    return h+'</tbody></table></div><div class="fn-note">・月の見出しを押すと、その月の明細（月次明細）を開きます。会計タブの支出は日付の月で計上し、PLの行と同じ科目にまとめています（車両整備費・修理費＝整備費用、内容に「車検」「半年点検」等＝車検・点検）。PLの手入力はPLタブの入力欄の金額です。<br>・税別＝税込÷1.1（PLと同じ）。業務委託費（外部）の手入力は税別で入っているので、税込＝×1.1で出しています。消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。<br>・車両リストのリース料・保険料、OTA手数料はPLにだけ出ます。照合が「⚠ 差あり」のときは月次明細の下の「PLとの照合の中身」を開いてください。'+(SP_PLERR?'<br>・PLの数字を読めませんでした：'+esc(SP_PLERR):'')+'</div>';
   }
   function spendMonth2(rows,ym){
     const m=+ym.slice(5), {A,M:MN}=spItems2(rows,ym), ga=spGroup(A), gm=spGroup(MN), R=rows.filter(r=>r.ym===ym);
@@ -544,13 +545,16 @@ window.FIN=(function(){
     return {o,auto,inc:tx.inc,ex:tx.ex};
   }
   // 税込・税別（オーナー指示 2026-12-25「税別税込どちらも表記に」PL・PLサマリ・サマリ）：o は今までどおり（ほかの画面が使う）。表示用に inc＝税込・ex＝税別 を別に作る。消費税10%。
-  //   元の金額の扱い：予約の売上（返却月・予約＋予約外）＝税込（店舗KPI画面「予約時点の確定金額(税込)」）／会計・カードの支払い＝税込（実際に払った額）／手入力＝税込として扱う／
+  //   元の金額の扱い：予約の売上（返却月・予約＋予約外）＝税込（店舗KPI画面「予約時点の確定金額(税込)」）／会計・カードの支払い＝税込（実際に払った額）／手入力＝税込として扱う（業務委託費（外部）だけは税別で入力＝税込×1.1）／
   //   リース料＝車両リストの月額は税別（×1.1で税込）／消費税のかからない科目（給与・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。
   const TAX=0.1, TAX_FREE=new Set(["給与手当","賞与","賞与引当金繰入額","法定福利費","減価償却費","租税公課","保険料"]);
+  // 手入力を税別で入れている科目（オーナー 2026-12-25「業務委託70万円」→「税別」）：入力欄の値はそのまま（税別）、税込＝×1.1。家賃など他の手入力は税込のまま（同日 家賃33万＝「税込」）
+  const MAN_EX=new Set(["業務委託費（外部）"]);
   function plTax(o,vc){
     const inc={}, ex={};
     Object.keys(o).forEach(a=>{if(a.charAt(0)==="_"||typeof o[a]!=="number")return;const b=a.split("/")[0],v=o[a];
       if(TAX_FREE.has(b)){inc[a]=v;ex[a]=v;}
+      else if(MAN_EX.has(b)){inc[a]=Math.round(v*(1+TAX));ex[a]=v;}
       else if(b==="リース料"){const ls=Math.round((vc&&vc.lease)||0);inc[a]=Math.round(ls*(1+TAX))+(v-ls);ex[a]=ls+Math.round((v-ls)/(1+TAX));}
       else{inc[a]=v;ex[a]=Math.round(v/(1+TAX));}});
     [inc,ex].forEach(t=>{t["粗利"]=t["売上高"]-t["売上原価"];
@@ -585,7 +589,7 @@ window.FIN=(function(){
   // 税込・税別の表示：大きい数字＝税込、下の小さい数字＝税別（PL・PLサマリ共通）
   const pv=(v,calc)=>calc&&v<0?'('+num(-v)+')':num(v);
   const txLine=(v,ve,calc)=>v===ve&&!v?'':'<div class="tx">税別 '+pv(ve,calc)+'</div>';
-  const TAX_NOTE='<div class="fn-note"><b>税込・税別</b> 大きい数字＝税込、下の小さい数字（税別）＝税抜き（消費税10%）。予約の売上・会計・カードの支払い・手入力＝税込の金額として扱い、税別＝÷1.1／リース料は車両リストの月額が税別なので税込＝×1.1／消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。</div>';
+  const TAX_NOTE='<div class="fn-note"><b>税込・税別</b> 大きい数字＝税込、下の小さい数字（税別）＝税抜き（消費税10%）。予約の売上・会計・カードの支払い・手入力＝税込の金額として扱い、税別＝÷1.1（業務委託費（外部）の手入力だけは税別の金額＝税込は×1.1）／リース料は車両リストの月額が税別なので税込＝×1.1／消費税のかからない科目（給与手当・賞与・法定福利費・減価償却費・租税公課・保険料）は税込＝税別。</div>';
   async function showPL(){
     const body=$("finPL"); if(!body)return;
     body.innerHTML='<div class="fn-empty">読み込み中…</div>';
@@ -612,7 +616,7 @@ window.FIN=(function(){
       R.forEach((r,i)=>{const m=M[i],v=r.inc[a]||0,ve=r.ex[a]||0;
         if((k==="man"||k==="mix")&&!FR[a]){const mv=PLD.MAN[m+':'+a], au=r.auto[a]||0;
           h+='<td>'+(k==="mix"&&au?'<div class="au" title="会計・カードの合計（自動）"><i>会計</i>'+num(au)+'</div>':'')+(CAN_EDIT?'<input class="fn-in pl" inputmode="numeric" data-ym="'+m+'" data-ac="'+esc(a)+'" value="'+(mv!=null?num(mv):'')+'">':(mv!=null?num(mv):''))+bkBtn(m,a,mv)
-            +(v?(k==="mix"&&au&&mv!=null?'<div class="tx">計 '+num(v)+'</div>':'')+txLine(v,ve):'')+'</td>';}
+            +(v?(k==="mix"&&au&&mv!=null?'<div class="tx">計 '+num(v)+'</div>':'')+(MAN_EX.has(a)?'<div class="tx"><b>税込 '+num(v)+'</b>（入力は税別）</div>':'')+txLine(v,ve):'')+'</td>';}
         else h+='<td class="'+(v<0?'neg':'')+'">'+pv(v,k==="calc")+txLine(v,ve,k==="calc")+'</td>';});
       h+='<td class="b'+(tot<0?' neg':'')+'">'+pv(tot,true)+txLine(tot,totEx,true)+'</td></tr>';
       if(FR[a]){
