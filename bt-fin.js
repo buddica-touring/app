@@ -235,7 +235,8 @@ window.FIN=(function(){
   //   会計の支払い（自動）に加えて、PLの入力欄に入れた金額（手入力、bt_pl_manual）も科目つきで並べる。手入力には内容の欄がないので「内容の記録なし」と出す（推測で埋めない）。
   //   会計と手入力は別の行として数える（PLでも 会計＋手入力 で足しているので二重にならない）。車両リストのリース料・保険料・OTA手数料などの「ほかの自動」は、PLとの照合の欄にだけ出す。
   const spMan=ym=>((SP_PL&&SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0).map(r=>{const a=String(r.account||""),i=a.indexOf("/"),base=i>0?a.slice(0,i):a,sub=i>0?a.slice(i+1):"";
-    return {src:"man",cat:base,pl:base,date:"",what:sub?sub+'（'+base+'の枠）':'',payee:"",type:"",amount:+r.amount||0,bk:Array.isArray(r.breakdown)?r.breakdown:[]};});
+    return {src:"man",cat:base,pl:base,date:"",what:sub?sub+'（'+base+'の枠）':'',payee:"",type:"",amount:+r.amount||0,bk:Array.isArray(r.breakdown)?r.breakdown:[]};})
+    .concat([...BK_AUTO].filter(a=>bkAdd(SP_PL,ym,a)).map(a=>({src:"man",cat:a,pl:a,date:"",what:"足した内訳",payee:"",type:"",amount:bkAdd(SP_PL,ym,a),bk:bkOf(SP_PL,ym+':'+a)})));
   const spItems=(rows,ym)=>rows.filter(r=>r.ym===ym).map(r=>Object.assign({src:"acct",pl:spPL(r.cat)},r)).concat(spMan(ym));
   const SRC_B={acct:'<b class="lg a">自動</b>',man:'<b class="lg w">手入力</b>'};
   function spendMonth(rows,ym){
@@ -386,7 +387,7 @@ window.FIN=(function(){
       const ks=Object.keys(parts).filter(g=>parts[g].v);
       if(ks.length){const big=ks.sort((p,q)=>Math.abs(parts[q].v)-Math.abs(parts[p].v))[0];
         parts[big].i+=(P.inc[a]||0)-ks.reduce((t,g)=>t+parts[g].i,0); parts[big].e+=(P.ex[a]||0)-ks.reduce((t,g)=>t+parts[g].e,0);}
-      ks.forEach(g=>{G[SP_ITK.indexOf(a)>=0&&g!=="acct"?"itaku":g][a]={v:parts[g].v,i:parts[g].i,e:parts[g].e};});
+      ks.forEach(g=>{const t=G[SP_ITK.indexOf(a)>=0&&g!=="acct"?"itaku":g],p=t[a]||{v:0,i:0,e:0};t[a]={v:p.v+parts[g].v,i:p.i+parts[g].i,e:p.e+parts[g].e};});   // HDM保険料分は自動＋足した内訳で1行
       if(!ks.length&&items.some(r=>r.pl===a))G.acct[a]={v:0,i:0,e:0};});
     const sum=(g,f)=>Object.keys(G[g]).reduce((t,a)=>t+G[g][a][f],0);
     const T={i:P.inc._cost||0,e:P.ex._cost||0}, S={i:SP_GRP.reduce((t,[g])=>t+sum(g,"i"),0),e:SP_GRP.reduce((t,[g])=>t+sum(g,"e"),0)};
@@ -406,16 +407,16 @@ window.FIN=(function(){
         R((+r.date.slice(5,7))+'/'+(+r.date.slice(8,10)),esc(r.what||'（内容未入力）')+'<span class="sv-oc">'+oc+'</span>',esc(r.payee||'—')+'・会計・'+pay,esc(r.payee||'—'),'<span class="sv-tg">会計</span> '+pay,r.amount,spEx(a,r.amount));});}
     else if(kd==="veh"){
       if(a==="リース料"||a==="保険料"||a==="業務委託費（HDM保険料分）"){const L=vehCostRows(SP_PL.V,ym).filter(r=>a==="リース料"?r.lease:(r.ins&&(a==="保険料"?!r.hdm:r.hdm))), tot=L.reduce((t,r)=>t+(a==="リース料"?r.lease:r.ins),0);
-        // 自動の行にも内訳（BK_AUTO）：PLの額はそのまま、書いた内訳 → 車ごとの保険料（自動）の順に並べる
-        if(c&&BK_AUTO.has(a)){const B=bkOf(SP_PL,ym+':'+a),rest=c.v-bkSum(B);
-          R(m+'月分','<b>'+esc(a)+'</b> <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(a)+'">'+(B.length?'内訳を直す':'内訳を書く')+'</button>','車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',c.i,c.e);
-          B.forEach(b=>R('','└ '+esc(b.t||'（内容なし）'),'内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,+b.a||0),me(a,+b.a||0)));
-          if(B.length&&rest)R('','└ 内訳なし（PLの金額との差）','内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,rest),me(a,rest),'red');
-          R('','車ごとの保険料（自動、上の金額の計算のもと）','','','',0,0);}
+        // HDM保険料分（BK_AUTO）：自動の金額 → 足した内訳（合計に入る）→ 車ごとの保険料（自動の金額の中身）の順に並べる
+        const add=BK_AUTO.has(a)?bkAdd(SP_PL,ym,a):0;
+        if(c&&BK_AUTO.has(a)){const B=bkOf(SP_PL,ym+':'+a);
+          R(m+'月分','<b>自動の金額（車両リスト）</b> <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(a)+'">'+(B.length?'内訳を直す':'内訳を足す')+'</button>','車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',c.v-add,c.v-add);
+          B.forEach(b=>R('','＋ '+esc(b.t||'（内容なし）'),'足した内訳','–','<span class="sv-tg m">手入力</span> 内訳',+b.a||0,+b.a||0));
+          R('','車ごとの保険料（自動の金額の中身）','','','',0,0);}
         // 車ごとの表示（オーナー 2026-12-25「車体番号と車名」）：車名＋ナンバーを大きく、その下に車体番号（bt_vehicles.chassis_no、無ければ specs.shatai_no）。管理用の番号は出さない。並びは車名→ナンバー
         L.sort((p,q)=>String(p.name).localeCompare(String(q.name),"ja")||String(p.plate).localeCompare(String(q.plate))).forEach(r=>{const v=a==="リース料"?r.lease:r.ins;
           R(m+'月分','<b>'+esc(r.name||'（車名なし）')+(r.plate?' '+esc(r.plate):'')+'</b>'+((a==="リース料"||a==="業務委託費（HDM保険料分）")&&!r.act?'（未稼働）':'')+'<span class="sv-ch">'+(r.chassis?'車体番号 '+esc(r.chassis):'<span class="red">車体番号の記録なし</span>')+'</span>','車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
-        if(c&&Math.round(tot)!==c.v)R('','<span class="red">⚠ 車ごとの合計 '+num(tot)+' がPLの額と違います</span>','','','',0,0);}
+        if(c&&Math.round(tot)!==c.v-add)R('','<span class="red">⚠ 車ごとの合計 '+num(tot)+' がPLの額と違います</span>','','','',0,0);}
       else if(a==="支払手数料"){const B=(SP_PL.feeB||{})[ym]||{};
         [["HANDYMAN",B.h,FEE_H],["BUDDICA",B.b,FEE_B],["OTA（ブランド別なし）",B.ota,FEE_H]].forEach(([n,rev,rt])=>{if(!rev)return;const v=Math.round(rev*rt);R(m+'月分',n+' の予約サイト経由の売上 '+num(rev)+' × '+Math.round(rt*100)+'%','OTA手数料','—','<span class="sv-tg">自動</span> OTA',v,Math.round(v/(1+TAX)));});}
       else if(a==="広告運用"&&c)R(m+'月分','広告宣伝費 '+num(X.P.o["広告宣伝費"]||0)+' × '+Math.round(AD_OP*100)+'%','広告運用','—','<span class="sv-tg">自動</span> 計算',c.v,c.e);}
@@ -459,7 +460,8 @@ window.FIN=(function(){
     h+='<tr class="s"><td>前月比</td>'+D.map((d,j)=>{const p=j?D[j-1].T.i:(PM?PM.T.i:0);return '<td class="n '+cc(d.m)+'">'+(p&&d.T.i?((d.T.i/p-1)*100>=0?'+':'')+((d.T.i/p-1)*100).toFixed(1)+'%':'–')+'</td>';}).join('')+'<td class="n">–</td></tr>';
     SP_GRP.forEach(([g,lb])=>{const ks={};D.forEach(d=>Object.keys(d.G[g]).forEach(a=>ks[a]=(ks[a]||0)+Math.abs(d.G[g][a].i)));const K=spKeys(g,Object.keys(ks).sort((a,b)=>ks[b]-ks[a]));if(!K.length)return;
       h+=line(lb,D.map(d=>d.sum(g,"i")),D.map(d=>d.sum(g,"e")),'g');
-      K.forEach(a=>{h+=line(esc(a)+(g==="itaku"?' <span class="sv-tg'+(SP_ITK_TAG[a]==="手入力"?' m':'')+'">'+SP_ITK_TAG[a]+'</span>':''),D.map(d=>d.G[g][a]?d.G[g][a].i:0),D.map(d=>d.G[g][a]?d.G[g][a].e:0),'s',g+'|'+a);});});
+      K.forEach(a=>{h+=line(esc(a)+(g==="itaku"?' <span class="sv-tg'+(SP_ITK_TAG[a]==="手入力"?' m':'')+'">'+SP_ITK_TAG[a]+'</span>':''),D.map(d=>d.G[g][a]?d.G[g][a].i:0),D.map(d=>d.G[g][a]?d.G[g][a].e:0),'s',g+'|'+a);
+        if(BK_AUTO.has(a)){const ad=D.map(d=>bkAdd(SP_PL,d.m,a));if(ad.some(v=>v)){const au=D.map((d,j)=>(d.G[g][a]?d.G[g][a].v:0)-ad[j]);h+=line('　└ 自動（車両リスト）',au,au,'s')+line('　└ 足した内訳',ad,ad,'s');}}});});
     h+='<tr class="g"><td>PLとの照合</td>'+D.map(d=>{const ok=d.ok&&spendRecon(rows.filter(r=>r.ym===d.m),d.m).indexOf('sp-chk ok')>=0;return '<td class="n '+cc(d.m)+' '+(ok?'ok':'ng')+'">'+(ok?'✓ 一致':'⚠ 差あり')+'</td>';}).join('')+'<td></td></tr>';
     h+='</tbody></table></div>'+spFilter(D,M);
     return h+'<div class="fn-note">・支出合計＝PLの支出合計（売上原価＋販管費合計）と同じ数字です。PLの計算をそのまま使い、PLの行を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「業務委託費」「PLの手入力」に分けて並べています。業務委託費は、外部（PLの手入力）のすぐ下に、保険料から移したHANDYMANの車の分（HDM保険料分、車両リストから自動・消費税なし）を並べています。'+(M[0]<PL_START+'-10'?'':'')+'<br>・税込・税別はPLと同じです（税別＝税込÷1.1。リース料は車両リストの月額、業務委託費（外部）の手入力は税別の金額なので税込＝×1.1。給与手当・賞与・法定福利費・減価償却費・租税公課・保険料は同額）。<br>・科目名や金額のマスを押すと、その科目（マスならその月だけ）の明細が表の下に出ます。もう一度押すと閉じます。月の見出しを押すと、その月の明細（月次明細）を開きます。</div>';
@@ -479,7 +481,7 @@ window.FIN=(function(){
     if(X.pre)return h+'<div class="fn-note">・この月はPLの期（2026年10月〜）より前で、PLタブに出ない月なので、会計タブ（現金の出金・カード）の分だけを並べています（車両リストのリース料・保険料、OTA手数料は入れていません）。</div>';
     const rc=spendRecon(rows.filter(r=>r.ym===ym),ym), ok=X.ok&&rc.indexOf('sp-chk ok')>=0;
     h+='<div class="sv-rc '+(ok?'ok':'ng')+'">PLとの照合（'+m+'月）：'+(ok?'✓ 一致（支出合計・会計タブの分・PLの手入力の分とも、PLタブの数字と同じ）':'⚠ 差があります')+'</div><details class="sv-rcd"'+(ok?'':' open')+'><summary>PLとの照合の中身</summary>'+rc+'</details>';
-    return h+'<div class="fn-note">・科目の小計と支出合計はPLの数字そのものです（税込・税別とも）。1件ずつの税別は、その1件を÷1.1した額なので、足すと小計と1円ほど違うことがあります。<br>・内訳は「内訳を書く」で、内容・金額を30行まで書けます（PLの金額は変わりません）。業務委託費（HDM保険料分）にも書けます。<br>・会計タブの分は業務APPの会計タブ（現金の出金・カード）の全件、車両リストの分は車ごとの月額（リースは税別）、OTA手数料は予約サイト経由の売上×率です。</div>';
+    return h+'<div class="fn-note">・科目の小計と支出合計はPLの数字そのものです（税込・税別とも）。1件ずつの税別は、その1件を÷1.1した額なので、足すと小計と1円ほど違うことがあります。<br>・内訳は「内訳を書く」で、内容・金額を30行まで書けます（PLの金額は変わりません）。業務委託費（HDM保険料分）だけは「内訳を足す」で書いた金額が、自動の金額とは別に合計とPLに足されます（消費税なし）。<br>・会計タブの分は業務APPの会計タブ（現金の出金・カード）の全件、車両リストの分は車ごとの月額（リースは税別）、OTA手数料は予約サイト経由の売上×率です。</div>';
   }
   document.addEventListener("click",ev=>{const a=ev.target.closest&&ev.target.closest(".sp-jump");if(!a)return;ev.preventDefault();const d=document.getElementById("sp-"+a.dataset.c);if(d){d.open=true;d.scrollIntoView({behavior:"smooth",block:"start"});}});
 
@@ -607,7 +609,7 @@ window.FIN=(function(){
     PL.forEach(([a,k,x,y])=>{
       if(k==="auto"){o[a]=a==="売上高"?((D.sales[ym]&&D.sales[ym].tot_r)||0):Math.round(D.fee[ym]||0)+ac(x);auto[a]=o[a];
         if(FR[a])frNames(D,a).forEach(n=>{const v=mn(a+"/"+n)||0;o[a+"/"+n]=v;o[a]+=v;});}   // 売上高の追加枠：売上高にだけ足す。OTA手数料は予約の売上から別に出すので変わらない
-      else if(k==="veh"){o[a]=Math.round(vc[x])+ac(y);auto[a]=o[a];}
+      else if(k==="veh"){o[a]=Math.round(vc[x])+ac(y);auto[a]=o[a];o[a]+=bkAdd(D,ym,a);}   // HDM保険料分だけ、足した内訳も合計に入れる
       else if(k==="mnt"){ac(y);const cp=Math.round((D.MXK&&D.MXK[ym]&&D.MXK[ym][x])||0);o[a]=cp;auto[a]=o[a];used+=cp;}   // 車検・点検＝会計の車検・点検払い（科目＋自動検知）だけ
       else if(k==="acc"){o[a]=ac(x)+(a==="雑費"?ac(unmapped(D)):0);auto[a]=o[a];}   // 整備費用＝会計の車両整備費・修理費（車検・点検の分を除く）。手入力なし
       else if(k==="mix"){auto[a]=ac(x)+(a==="雑費"?ac(unmapped(D)):0);o[a]=auto[a]+(mn(a)||0);
@@ -696,7 +698,7 @@ window.FIN=(function(){
         if((k==="man"||k==="mix")&&!FR[a]){const mv=PLD.MAN[m+':'+a], au=r.auto[a]||0;
           h+='<td>'+(k==="mix"&&au?'<div class="au" title="会計・カードの合計（自動）"><i>会計</i>'+num(au)+'</div>':'')+(CAN_EDIT?'<input class="fn-in pl" inputmode="numeric" data-ym="'+m+'" data-ac="'+esc(a)+'" value="'+(mv!=null?num(mv):'')+'">':(mv!=null?num(mv):''))+bkBtn(m,a,mv)
             +(v?(k==="mix"&&au&&mv!=null?'<div class="tx">計 '+num(v)+'</div>':'')+(MAN_EX.has(a)?'<div class="tx"><b>税込 '+num(v)+'</b>（入力は税別）</div>':'')+txLine(v,ve):'')+'</td>';}
-        else h+='<td class="'+(v<0?'neg':'')+'">'+pv(v,k==="calc")+txLine(v,ve,k==="calc")+(BK_AUTO.has(a)&&v?bkBtn(m,a,v):'')+'</td>';});
+        else h+='<td class="'+(v<0?'neg':'')+'">'+pv(v,k==="calc")+txLine(v,ve,k==="calc")+(BK_AUTO.has(a)?(v!==(r.auto[a]||0)?'<div class="tx">自動 '+num(r.auto[a])+'＋内訳 '+num(v-r.auto[a])+'</div>':'')+bkBtn(m,a,v):'')+'</td>';});
       h+='<td class="b'+(tot<0?' neg':'')+'">'+pv(tot,true)+txLine(tot,totEx,true)+'</td></tr>';
       if(FR[a]){
         frNames(PLD,a).forEach(n=>{const ac=a+"/"+n, st=R.reduce((s,r)=>s+(r.inc[ac]||0),0), stEx=R.reduce((s,r)=>s+(r.ex[ac]||0),0);
@@ -790,24 +792,26 @@ window.FIN=(function(){
   }
   // 内訳（オーナー指示 2026-12-25「PLの手入力欄の横に内容を書く欄を」→「たして」「内訳だね」）：手入力の1つの金額の中身を「内容・金額」の行で書く（bt_pl_manual.breakdown、30行まで）。
   //   金額の欄が正。内訳の合計が金額と違っても金額は書き換えず、差額を出す。書くのは bt_fin_set_manual_breakdown（1セル分をまとめて）。支出タブの明細に内訳が出る。
-  // 自動の行のうち内訳を書ける科目（オーナー 2026-12-26 支出タブの「業務委託費（HDM保険料分）」に「ここの内訳を追加できるように」）：金額は車両リストからの自動のまま変わらない。bt_pl_manual には breakdown だけ入り、amount は空
+  // 自動の行のうち内訳を足せる科目（オーナー 2026-12-26 支出タブの「業務委託費（HDM保険料分）」に「ここの内訳を追加できるように」）：同日「内訳の分も合計と、内訳も別に入れますよ、金額」：書いた金額は自動の金額とは別で、行の合計・PLに足す（bkAdd、消費税なし）。bt_pl_manual には breakdown だけ入り、amount は空
   const BK_AUTO=new Set(["業務委託費（HDM保険料分）"]);
+  const bkAdd=(D,ym,ac)=>BK_AUTO.has(ac)?bkSum(bkOf(D,ym+':'+ac)):0;
   const bkAmt=(D,ym,ac)=>BK_AUTO.has(ac)?plMonth(D,ym).auto[ac]:D.MAN[ym+':'+ac];
   const bkOf=(D,id)=>{const r=((D&&D.manRows)||[]).find(x=>x.id===id);return r&&Array.isArray(r.breakdown)?r.breakdown:[];};
   const bkSum=L=>L.reduce((s,x)=>s+(+x.a||0),0);
-  function bkBtn(m,ac,mv){if(!CAN_EDIT||mv==null)return '';const L=bkOf(PLD,m+':'+ac),d=L.length&&bkSum(L)!==mv;
-    return '<button class="fn-bk'+(L.length?' on':'')+(d?' df':'')+'" data-ym="'+m+'" data-ac="'+esc(ac)+'" title="この金額の内訳（内容・金額）を書く">内訳'+(L.length?' '+L.length+(d?' ⚠':''):'＋')+'</button>';}
+  function bkBtn(m,ac,mv){if(!CAN_EDIT||mv==null)return '';const L=bkOf(PLD,m+':'+ac),d=!BK_AUTO.has(ac)&&L.length&&bkSum(L)!==mv;
+    return '<button class="fn-bk'+(L.length?' on':'')+(d?' df':'')+'" data-ym="'+m+'" data-ac="'+esc(ac)+'" title="'+(BK_AUTO.has(ac)?'自動の金額に足す内訳（内容・金額）を書く':'この金額の内訳（内容・金額）を書く')+'">内訳'+(L.length?' '+L.length+(d?' ⚠':''):'＋')+'</button>';}
   function bkOpen(ym,ac,D,after){   // D・after は支出タブから呼ぶとき（支出タブの読み込んだPLデータと、保存後の描き直し）
-    D=D||PLD; const id=ym+':'+ac, amt=bkAmt(D,ym,ac), L=bkOf(D,id).map(x=>({t:x.t||"",a:x.a}));if(!L.length)L.push({t:"",a:null});
+    D=D||PLD; const id=ym+':'+ac, amt=bkAmt(D,ym,ac), plus=BK_AUTO.has(ac), L=bkOf(D,id).map(x=>({t:x.t||"",a:x.a}));if(!L.length)L.push({t:"",a:null});
     let ov=$("bkOv"); if(ov)ov.remove(); ov=document.createElement("div"); ov.id="bkOv"; ov.className="bk-ov";
     const row=(x,i)=>'<tr><td><input class="bk-t" maxlength="60" placeholder="内容（例：〇〇さん 運営委託）" value="'+esc(x.t)+'"></td><td><input class="bk-a fn-in" inputmode="numeric" value="'+(x.a!=null?num(x.a):'')+'"></td><td><button class="bk-del" title="この行を消す">✕</button></td></tr>';
-    ov.innerHTML='<div class="bk-box"><div class="bk-h"><b>'+(+ym.slice(5))+'月 '+esc(ac)+' の内訳</b><span>PLの金額 '+(amt!=null?yen(amt):'—')+'</span></div>'
+    ov.innerHTML='<div class="bk-box"><div class="bk-h"><b>'+(+ym.slice(5))+'月 '+esc(ac)+' の内訳</b><span>'+(plus?'自動の金額 ':'PLの金額 ')+(amt!=null?yen(amt):'—')+'</span></div>'
       +'<table class="bk-t2"><thead><tr><th>内容</th><th>金額（'+(MAN_EX.has(ac)?'税別':TAX_FREE.has(spBase(ac))?'消費税なし':'税込')+'）</th><th></th></tr></thead><tbody>'+L.map(row).join('')+'</tbody></table>'
       +'<button class="btn bk-add">＋行を足す</button><div class="bk-sum"></div>'
-      +'<div class="bk-n">金額の欄はそのままです（内訳の合計が違っても金額は変わりません）。内訳は支出タブの明細に出ます。</div>'
+      +'<div class="bk-n">'+(plus?'ここに書いた金額は、自動の金額とは別に、この行の合計とPLに足されます。':'金額の欄はそのままです（内訳の合計が違っても金額は変わりません）。内訳は支出タブの明細に出ます。')+'</div>'
       +'<div class="bk-f"><button class="btn bk-x">閉じる</button><button class="btn bk-sv">保存</button></div></div>';
     document.body.appendChild(ov);
     const tb=ov.querySelector("tbody"), upd=()=>{const s=[...tb.querySelectorAll(".bk-a")].reduce((t,e)=>{const v=e.value.replace(/[^\d-]/g,"");return t+(v&&v!=="-"?parseInt(v,10):0);},0), d=(amt||0)-s;
+      if(plus){ov.querySelector(".bk-sum").innerHTML='自動 '+yen(amt||0)+' ＋ 足す内訳 <b>'+yen(s)+'</b> ＝ 合計 <b>'+yen((amt||0)+s)+'</b>';return;}
       ov.querySelector(".bk-sum").innerHTML='内訳の合計 <b>'+yen(s)+'</b>'+(amt!=null?(d===0?' <span class="ok">✓ PLの金額と一致</span>':' <span class="ng">PLの金額との差 '+yen(d)+'</span>'):'');};
     tb.addEventListener("input",upd); upd();
     tb.addEventListener("click",e=>{if(e.target.classList.contains("bk-del")){e.target.closest("tr").remove();upd();}});
