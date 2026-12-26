@@ -367,7 +367,9 @@ window.FIN=(function(){
   //   支出合計＝PLの支出合計（売上原価＋販管費合計）。税込・税別もPLの値（plTax）をそのまま使い、行の中で分けた時の端数は一番大きい部分に寄せて、合計が1円まで合うようにする。
   // 業務委託費は1つのまとまりに（オーナー 2026-12-25 保険料のHDM分を「業務委託料に回して 70とは別に」→「変わってない」）：外部（手入力）のすぐ下に HDM保険料分（自動）
   //   業務委託費＝親（合計）、その下に 外部・保険・足した項目 が子の行（オーナー 2026-12-26）。足した項目は金額がまだ無くても行を出す
-  const SP_GRP=[["acct","会計タブ（自動）"],["veh","車両リスト・OTAなど（自動）"],["itaku","業務委託費"],["man","PLの手入力"]];
+  const ITK_CO="株式会社Global Lines", itkCo=l=>l+'<span class="itk-co">（'+ITK_CO+'）</span>';   // 請求元（オーナー 2026-12-26「業務委託　がグローバルラインズ社からとわからない」）。表記は請求書のとおり
+  const spGl=(g,lb)=>g==="itaku"?itkCo("業務委託費"):lb;
+  const SP_GRP=[["acct","会計タブ（自動）"],["veh","車両リスト・OTAなど（自動）"],["itaku","業務委託費（"+ITK_CO+"）"],["man","PLの手入力"]];
   const spKind=(g,a)=>g==="itaku"?(a==="業務委託費（HDM保険料分）"?"veh":"man"):g;
   const spKeys=(g,K)=>g==="itaku"?PL.map(p=>p[0]).filter(a=>isItk(a)&&(K.indexOf(a)>=0||itkOf(a))):K;
   const itkTag=a=>a==="業務委託費（HDM保険料分）"?'<span class="sv-tg">自動</span>':'<span class="sv-tg m">手入力</span>';
@@ -410,13 +412,13 @@ window.FIN=(function(){
       if(a==="リース料"||a==="保険料"||a==="業務委託費（HDM保険料分）"){const L=vehCostRows(SP_PL.V,ym).filter(r=>a==="リース料"?r.lease:(r.ins&&(a==="保険料"?!r.hdm:r.hdm))), tot=L.reduce((t,r)=>t+(a==="リース料"?r.lease:r.ins),0);
         // 車ごとの表示（オーナー 2026-12-25「車体番号と車名」）：車名＋ナンバーを大きく、その下に車体番号（bt_vehicles.chassis_no、無ければ specs.shatai_no）。管理用の番号は出さない。並びは車名→ナンバー
         L.sort((p,q)=>String(p.name).localeCompare(String(q.name),"ja")||String(p.plate).localeCompare(String(q.plate))).forEach(r=>{const v=a==="リース料"?r.lease:r.ins;
-          R(m+'月分','<b>'+esc(r.name||'（車名なし）')+(r.plate?' '+esc(r.plate):'')+'</b>'+((a==="リース料"||a==="業務委託費（HDM保険料分）")&&!r.act?'（未稼働）':'')+'<span class="sv-ch">'+(r.chassis?'車体番号 '+esc(r.chassis):'<span class="red">車体番号の記録なし</span>')+'</span>','車両リスト','—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
+          R(m+'月分','<b>'+esc(r.name||'（車名なし）')+(r.plate?' '+esc(r.plate):'')+'</b>'+((a==="リース料"||a==="業務委託費（HDM保険料分）")&&!r.act?'（未稼働）':'')+'<span class="sv-ch">'+(r.chassis?'車体番号 '+esc(r.chassis):'<span class="red">車体番号の記録なし</span>')+'</span>','車両リスト',a===ITK_FIX[2]?ITK_CO:'—','<span class="sv-tg">自動</span> 車両リスト',a==="リース料"?Math.round(v*(1+TAX)):v,v);});
         if(c&&Math.round(tot)!==c.v)R('','<span class="red">⚠ 車ごとの合計 '+num(tot)+' がPLの額と違います</span>','','','',0,0);}
       else if(a==="支払手数料"){const B=(SP_PL.feeB||{})[ym]||{};
         [["HANDYMAN",B.h,FEE_H],["BUDDICA",B.b,FEE_B],["OTA（ブランド別なし）",B.ota,FEE_H]].forEach(([n,rev,rt])=>{if(!rev)return;const v=Math.round(rev*rt);R(m+'月分',n+' の予約サイト経由の売上 '+num(rev)+' × '+Math.round(rt*100)+'%','OTA手数料','—','<span class="sv-tg">自動</span> OTA',v,Math.round(v/(1+TAX)));});}
       else if(a==="広告運用"&&c)R(m+'月分','広告宣伝費 '+num(X.P.o["広告宣伝費"]||0)+' × '+Math.round(AD_OP*100)+'%','広告運用','—','<span class="sv-tg">自動</span> 計算',c.v,c.e);}
     else{((SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0&&spBase(r.account)===a).forEach(r=>{const L=Array.isArray(r.breakdown)?r.breakdown:[],amt=+r.amount||0,rest=amt-bkSum(L),btn=' <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(r.account)+'">'+(L.length?'内訳を直す':'内訳を書く')+'</button>';
-        if(isItk(a)){const P=itkLines(SP_PL,a,[ym]);(P.length?P:[{t:itkLbl(a),i:[mi(a,amt)],e:[me(a,amt)]}]).forEach(x=>R(m+'月分',esc(x.t),itkT(a)?ITK_T:'業務委託料','—','—',x.i[0],x.e[0]));return;}
+        if(isItk(a)){const P=itkLines(SP_PL,a,[ym]);(P.length?P:[{t:itkLbl(a),i:[mi(a,amt)],e:[me(a,amt)]}]).forEach(x=>R(m+'月分',esc(x.t),itkT(a)?ITK_T:'業務委託料',ITK_CO,'—',x.i[0],x.e[0]));return;}
         R(m+'月分','<b>'+esc(spLbl(r.account))+'</b>'+btn,'PLの手入力','—','<span class="sv-tg m">手入力</span> PL',mi(a,amt),me(a,amt));
         L.forEach(b=>R('','└ '+esc(b.t||'（内容なし）'),'内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,+b.a||0),me(a,+b.a||0)));
         if(L.length&&rest)R('','└ 内訳なし（PLの金額との差）','内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,rest),me(a,rest),'red');});}
@@ -456,7 +458,7 @@ window.FIN=(function(){
     h+=line('支出合計',D.map(d=>d.T.i),D.map(d=>d.T.e),'tt');
     h+='<tr class="s"><td>前月比</td>'+D.map((d,j)=>{const p=j?D[j-1].T.i:(PM?PM.T.i:0);return '<td class="n '+cc(d.m)+'">'+(p&&d.T.i&&d.m<=cur?((d.T.i/p-1)*100>=0?'+':'')+((d.T.i/p-1)*100).toFixed(1)+'%':'–')+'</td>';}).join('')+'<td class="n">–</td></tr>';
     SP_GRP.forEach(([g,lb])=>{const ks={};D.forEach(d=>Object.keys(d.G[g]).forEach(a=>ks[a]=(ks[a]||0)+Math.abs(d.G[g][a].i)));const K=spKeys(g,Object.keys(ks).sort((a,b)=>ks[b]-ks[a]));if(!K.length)return;
-      h+=line(lb,D.map(d=>d.sum(g,"i")),D.map(d=>d.sum(g,"e")),'g');
+      h+=line(spGl(g,lb),D.map(d=>d.sum(g,"i")),D.map(d=>d.sum(g,"e")),'g');
       if(g==="itaku"){h=itkGo(h,"@all");const L=M.map(m=>m),gv=(a,b)=>D.map(d=>d.G[g][a]?d.G[g][a][b]:0),T=K.filter(itkT),st=b=>D.map((d,j)=>T.reduce((t,a)=>t+gv(a,b)[j],0));
         K.filter(a=>!itkT(a)).forEach(a=>{h+=line(esc(itkLbl(a))+itkBtns(a,"sv-it"),gv(a,"i"),gv(a,"e"),'s it2');h=itkGo(h,a);
           itkLines(SP_PL,a,L).forEach(x=>{h=itkGo(h+line('└ '+esc(x.t),x.i,x.e,'s it3'),a);});});
@@ -465,7 +467,7 @@ window.FIN=(function(){
       K.forEach(a=>{h+=line(esc(a),D.map(d=>d.G[g][a]?d.G[g][a].i:0),D.map(d=>d.G[g][a]?d.G[g][a].e:0),'s',g+'|'+a);});});
     h+='<tr class="g"><td>PLとの照合</td>'+D.map(d=>{const ok=d.ok&&spendRecon(rows.filter(r=>r.ym===d.m),d.m).indexOf('sp-chk ok')>=0;return '<td class="n '+cc(d.m)+' '+(ok?'ok':'ng')+'">'+(ok?'✓ 一致':'⚠ 差あり')+'</td>';}).join('')+'<td></td></tr>';
     h+='</tbody></table></div>'+spFilter(D,M);
-    return h+'<div class="fn-note">・支出合計＝PLの支出合計（売上原価＋販管費合計）と同じ数字です。PLの計算をそのまま使い、PLの行を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「業務委託費」「PLの手入力」に分けて並べています。業務委託費は、業務委託料と立替分の合計です。立替分の保険料は、車両リストから自動で入ります（HANDYMANの車の分、消費税なし）。<br>・翌月の列は「予定」です。今入っている分だけなので（予約サイトの手数料は今ある予約の分、会計タブの分は支払いが入ってから）、これから増えます。期の合計には入れていません。'+(M[0]<PL_START+'-10'?'':'')+'<br>・税込・税別はPLと同じです（税別＝税込÷1.1。リース料は車両リストの月額、業務委託料は税別の金額なので税込＝×1.1。給与手当・賞与・法定福利費・減価償却費・租税公課・保険料は同額）。<br>・科目名や金額のマスを押すと、その科目（マスならその月だけ）の明細が表の下に出ます。もう一度押すと閉じます。業務委託費の中の行は、押すと内訳の窓が出ます。月の見出しを押すと、その月の明細（月次明細）を開きます。</div>';
+    return h+'<div class="fn-note">・支出合計＝PLの支出合計（売上原価＋販管費合計）と同じ数字です。PLの計算をそのまま使い、PLの行を「会計タブ（自動）」「車両リスト・OTAなど（自動）」「業務委託費」「PLの手入力」に分けて並べています。業務委託費は、'+ITK_CO+'からの請求で、業務委託料と立替分の合計です。立替分の保険料は、車両リストから自動で入ります（HANDYMANの車の分、消費税なし）。<br>・翌月の列は「予定」です。今入っている分だけなので（予約サイトの手数料は今ある予約の分、会計タブの分は支払いが入ってから）、これから増えます。期の合計には入れていません。'+(M[0]<PL_START+'-10'?'':'')+'<br>・税込・税別はPLと同じです（税別＝税込÷1.1。リース料は車両リストの月額、業務委託料は税別の金額なので税込＝×1.1。給与手当・賞与・法定福利費・減価償却費・租税公課・保険料は同額）。<br>・科目名や金額のマスを押すと、その科目（マスならその月だけ）の明細が表の下に出ます。もう一度押すと閉じます。業務委託費の中の行は、押すと内訳の窓が出ます。月の見出しを押すと、その月の明細（月次明細）を開きます。</div>';
   }
   function spendMonth2(rows,ym){
     const m=+ym.slice(5);
@@ -476,7 +478,7 @@ window.FIN=(function(){
     const spBtnless='', sg=(a,v,i,e,btn)=>'<tr class="sg"><td colspan="2">'+esc(a)+(btn||'')+'</td>'+E+spNX(i,e)+'</tr>';
     const row=(d,w,pm,pay,src,i,e,cls)=>'<tr><td>'+d+'</td><td class="'+(cls||'')+'">'+w+'<span class="pm">'+pm+'</span></td><td class="h">'+pay+'</td><td class="h">'+src+'</td>'+spNX(i,e,cls||'')+'</tr>';
     SP_GRP.forEach(([g,lb])=>{const K=spKeys(g,spOrd(G[g]));if(!K.length)return;
-      h+='<tr class="grp"><td colspan="2">'+lb+'　'+(g==="acct"?X.items.length+'件':g==="itaku"?'':K.length+'科目')+'</td>'+E+spNX(X.sum(g,"i"),X.sum(g,"e"))+'</tr>';if(g==="itaku")h=itkGo(h,"@all",ym);
+      h+='<tr class="grp"><td colspan="2">'+spGl(g,lb)+'　'+(g==="acct"?X.items.length+'件':g==="itaku"?'':K.length+'科目')+'</td>'+E+spNX(X.sum(g,"i"),X.sum(g,"e"))+'</tr>';if(g==="itaku")h=itkGo(h,"@all",ym);
       K.forEach(a=>{const c=G[g][a]||{v:0,i:0,e:0};const go=x=>g==="itaku"?itkGo(x,itkT(a)?"@t":a,ym):x;h+=go(sg(spSubLbl(g,a,X),c.v,c.i,c.e,spBtnless));h+=spItemRows(X,g,a,ym).map(r=>go(row(r.d,r.w,r.pm,r.pay,r.src,r.i,r.e,r.cls))).join('');});});
     h+='<tr class="tt"><td colspan="2">'+(X.pre?'支出合計（会計タブの分）':'支出合計（＝PLの支出合計）')+'</td>'+E+spNX(X.T.i,X.T.e)+'</tr></tbody></table></div>';
     if(X.pre)return h+'<div class="fn-note">・この月はPLの期（2026年10月〜）より前で、PLタブに出ない月なので、会計タブ（現金の出金・カード）の分だけを並べています（車両リストのリース料・保険料、OTA手数料は入れていません）。</div>';
@@ -724,7 +726,7 @@ window.FIN=(function(){
     const itkSum=(lb,L,c)=>{const S=b=>R.map(r=>L.reduce((t,a)=>t+(r[b][a]||0),0));return itkTr(lb,S("inc"),S("ex"),c);}, itkAcc=PL.map(p=>p[0]).filter(isItk);
     PL.forEach(([a,k])=>{
       const group=plCostGroup(a,k), it=itkMan(a);
-      if(a===ITK_FIX[0]){h=itkGo(h+itkSum('業務委託費',itkAcc,'itk-p'),"@all");if(!M.some(m=>PLD.MAN[m+':'+a]!=null)&&!R.some(r=>r.inc[a]))return;}   // 内部は、金額がある期だけ出す
+      if(a===ITK_FIX[0]){h=itkGo(h+itkSum(itkCo('業務委託費'),itkAcc,'itk-p'),"@all");if(!M.some(m=>PLD.MAN[m+':'+a]!=null)&&!R.some(r=>r.inc[a]))return;}   // 内部は、金額がある期だけ出す
       if(a===ITK_FIX[2])h=itkGo(h+itkSum(ITK_T+(ITK_ON?itkBtns("@t","fn-cp fn-it"):''),itkAcc.filter(itkT),'itk-p itk-s'),"@t");
       const tot=R.reduce((s,r)=>s+(r.inc[a]||0),0), totEx=R.reduce((s,r)=>s+(r.ex[a]||0),0), cls=k==="calc"?(a==="営業利益"?"tot pf":"tot"):(k==="auto"||k==="veh"||k==="mnt"||k==="acc"||k==="adop")?"a":k==="mix"?"m":"w";
       h+='<tr '+(isItk(a)?'data-itk="'+esc(itkT(a)?"@t":a)+'" ':'')+'class="'+cls+(isItk(a)?' itk-c'+(itkT(a)?' itk-l':''):'')+'"><th>'+(isItk(a)?(itkT(a)?'└ ':'')+esc(itkLbl(a)):esc(a))+(it&&!itkT(a)?itkBtns(a,"fn-cp fn-it"):'')+(group?' '+(k==="adop"?plCostBadge(group):plCostSelect(a,group)):'')+(k==="auto"||k==="veh"||k==="mnt"||k==="acc"||k==="adop"?' <b class="lg a">自動</b>':k==="mix"?' <b class="lg m">会計</b><b class="lg w">手入力</b>':k==="man"&&!it?' <b class="lg w">手入力</b>':'')+((k==="man"||k==="mix")&&!FR[a]&&!it?' '+'<button class="fn-cp fn-rcp" data-rcp="'+esc(a)+'" title="この科目の手入力を、右の空いている月にコピーします（入っている月はそのまま）">→</button>':'')+'</th>';
@@ -884,7 +886,7 @@ window.FIN=(function(){
     let ov=$("bkOv"); if(ov)ov.remove(); ov=document.createElement("div"); ov.id="bkOv"; ov.className="bk-ov";
     const tr=(l,V,c,go)=>'<tr class="'+c+'"'+(go?' data-go="'+esc(go)+'"':'')+'><th>'+l+'</th>'+V.map((x,i)=>'<td'+th(M[i])+'>'+(x?num(x):'–')+'</td>').join('')+'</tr>';
     const F=A.filter(a=>!itkT(a)&&(a!==ITK_FIX[0]||v(a).some(x=>x))), T=A.filter(itkT);
-    ov.innerHTML='<div class="bk-box it-box"><div class="bk-h"><b>業務委託費の内訳</b><span>'+fy+'年10月〜'+(fy+1)+'年9月（税込）</span></div><div class="it-w"><table class="it-g it-all"><thead><tr><th>内容</th>'+M.map(m=>'<th'+th(m)+'>'+(m.slice(5)==="01"||m===M[0]?'<i>'+m.slice(0,4)+'年</i>':'')+(+m.slice(5))+'月</th>').join('')+'</tr></thead><tbody>'
+    ov.innerHTML='<div class="bk-box it-box"><div class="bk-h"><b>'+itkCo('業務委託費')+'の内訳</b><span>'+fy+'年10月〜'+(fy+1)+'年9月（税込）</span></div><div class="it-w"><table class="it-g it-all"><thead><tr><th>内容</th>'+M.map(m=>'<th'+th(m)+'>'+(m.slice(5)==="01"||m===M[0]?'<i>'+m.slice(0,4)+'年</i>':'')+(+m.slice(5))+'月</th>').join('')+'</tr></thead><tbody>'
       +F.map(a=>tr(esc(itkLbl(a)),v(a),'h',a)+itkLines(D,a,M).map(x=>tr('└ '+esc(x.t),x.i,'',a)).join('')).join('')
       +tr(ITK_T,add(T),'h',"@t")+T.map(a=>tr('└ '+esc(itkLbl(a))+(a===ITK_FIX[2]?' <b class="sv-tg">自動</b>':''),v(a),'',"@t")).join('')
       +'</tbody><tfoot>'+tr('合計（税込）',add(A),'t')+'</tfoot></table></div><div class="bk-n">行を押すと、詳細を見たり直したりできます。</div><div class="bk-f"><button class="btn bk-x">閉じる</button></div></div>';
@@ -904,7 +906,7 @@ window.FIN=(function(){
     const AU=T?M.map(m=>{try{return plMonth(D,m).inc[ITK_FIX[2]]||0;}catch(e){return 0;}}):null;   // 保険料＝PLと同じ計算
     const X0=T?ITK.map(x=>({it:x,t:x.name,tax:x.tax,a:all(x.account)})):itkRows(D,ac,M);
     if(add||!X0.length){if(!(X0.length===1&&!T&&!X0[0].k&&!Object.keys(X0[0].a).length))X0.push({t:"",a:{}});}
-    ov.innerHTML='<div class="bk-box it-box"><div class="bk-h"><b>'+esc(ttl)+'の内訳</b><span>'+fy+'年10月〜'+(fy+1)+'年9月</span></div>'
+    ov.innerHTML='<div class="bk-box it-box"><div class="bk-h"><b>'+itkCo(esc(ttl))+'の内訳</b><span>'+fy+'年10月〜'+(fy+1)+'年9月</span></div>'
       +'<div class="it-w"><table class="it-g"><thead><tr><th>内容</th>'+M.map(m=>'<th'+th(m)+'>'+(m.slice(5)==="01"||m===M[0]?'<i>'+m.slice(0,4)+'年</i>':'')+(+m.slice(5))+'月</th>').join('')+'<th></th></tr></thead>'
       +(T?'<tbody class="it-au"><tr><th>保険料 <b class="sv-tg">自動</b><div>車両リストから入ります。ここでは直せません</div></th>'+AU.map((v,i)=>'<td'+th(M[i])+'>'+num(v)+'</td>').join('')+'<td></td></tr></tbody>':'')
       +'<tbody class="it-b">'+X0.map(row).join('')+'</tbody><tfoot></tfoot></table></div>'
