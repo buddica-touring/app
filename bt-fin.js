@@ -519,7 +519,7 @@ window.FIN=(function(){
   // 請求書と同じ2段（オーナー 2026-12-26「先方は　業務委託　や　立替分（保険料など　の内訳も見たい」）：業務委託料＝外部（内訳は bt_pl_manual.breakdown の行）／立替分＝保険料（自動）＋足した項目（bt_pl_items）
   const ITK_T="立替分", itkT=a=>a===ITK_FIX[2]||!!itkOf(a), itkFull=a=>(itkT(a)?ITK_T+"：":"")+itkLbl(a);
   // 業務委託費の行はどこを押しても内訳の窓（オーナー 2026-12-26「立替分を押しても詳細がポップで出ない」）。最後の <tr に印を付ける
-  const itkGo=(h,ac,ym)=>{const i=h.lastIndexOf("<tr ");return h.slice(0,i)+'<tr data-itk="'+esc(ac)+'"'+(ym?' data-ym="'+ym+'"':'')+' title="押すと内訳が出ます" '+h.slice(i+4);};
+  const itkGo=(h,ac,ym)=>{const i=h.lastIndexOf("<tr");return i<0?h:h.slice(0,i)+'<tr data-itk="'+esc(ac)+'"'+(ym?' data-ym="'+ym+'"':'')+' title="押すと内訳が出ます"'+h.slice(i+3);};
   document.addEventListener("click",ev=>{const t=ev.target;if(!t.closest||t.closest("button,select,input,a,option"))return;const tr=t.closest("#finSpend tr[data-itk],#finPL tr[data-itk]"),td=t.closest("td,th");if(!tr||!td)return;
     const sp=!!tr.closest("#finSpend"), fy=!sp?PL_FY:SP_MODE==="m"?pfOf(SP_TAB):SP_FY, D=sp?SP_PL:PLD; if(!D)return;
     const ym=tr.dataset.ym||(td.cellIndex>0?pfMonths(fy)[td.cellIndex-1]:""), head=ym&&(sp||td.cellIndex<=12)&&!(sp&&!tr.dataset.ym&&td===tr.lastElementChild);
