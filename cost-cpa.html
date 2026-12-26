@@ -90,7 +90,11 @@ function setSt(t){$('st').textContent=t;}
 async function sbGet(path){const r=await HMAuth.fetch(SB+'/rest/v1/'+path,{headers:{apikey:ANON,Authorization:'Bearer '+ANON}});if(!r.ok)throw new Error(r.status);return r.json();}
 async function sbPost(path,body){const r=await HMAuth.fetch(SB+'/rest/v1/'+path,{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify(body||{})});if(!r.ok)throw new Error(r.status);return r.json();}
 function nowYM(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
-let AD={}, MONTHS=[], HPACQ=[], TAB='cpa', HPRET={}, OTASPLIT={}, HPSPLIT={};
+let AD={}, MONTHS=[], HPACQ=[], TAB='cpa', HPRET={}, OTASPLIT={}, HPSPLIT={}, ADLEG={}, ADB={}, ADH={};
+// 広告費: ブランド別に hp_adspend_bt_bud / hp_adspend_bt_hdm。旧 hp_adspend_bt（どちらの分か未定）は消さず、新しい欄が空の月だけ合計に使う
+function hasNew(m){return (+ADB[m]||0)>0||(+ADH[m]||0)>0;}
+function effAd(m){return hasNew(m)?(+ADB[m]||0)+(+ADH[m]||0):(+ADLEG[m]||0);}
+function rebuildAD(){AD={};new Set([].concat(Object.keys(ADLEG),Object.keys(ADB),Object.keys(ADH))).forEach(m=>{AD[m]=effAd(m);});}
 // ②流通/返却：返却月ごとに、その月に返るHP予約の件数・獲得原価合計・平均CPA。{返却月:{cnt,cost,cpa}}
 function hpRetAgg(){
   const cntYm={}; HPACQ.forEach(r=>{if(r.ym)cntYm[r.ym]=(cntYm[r.ym]||0)+1;});
@@ -110,11 +114,12 @@ function calc(m){
 async function load(){
   setSt('読み込み中…');
   try{
-    const [agg,st,hpa,osp,hsp]=await Promise.all([sbPost('rpc/bt_cost_cpa',{}),sbGet('bt_app_settings?select=value&key=eq.hp_adspend_bt'),sbPost('rpc/bt_hp_acq',{}),sbPost('rpc/bt_ota_brand_split',{}).catch(()=>[]),sbPost('rpc/bt_hp_brand_split',{}).catch(()=>[])]);
+    const [agg,st,hpa,osp,hsp]=await Promise.all([sbPost('rpc/bt_cost_cpa',{}),sbGet('bt_app_settings?select=key,value&key=in.(hp_adspend_bt,hp_adspend_bt_bud,hp_adspend_bt_hdm)'),sbPost('rpc/bt_hp_acq',{}),sbPost('rpc/bt_ota_brand_split',{}).catch(()=>[]),sbPost('rpc/bt_hp_brand_split',{}).catch(()=>[])]);
     HPACQ=Array.isArray(hpa)?hpa:[];
     OTASPLIT={};(Array.isArray(osp)?osp:[]).forEach(r=>{const m=String(r.ym||'');if(/^\d{4}-\d{2}$/.test(m))OTASPLIT[m]={hdm:+r.hdm_cnt||0,bud:+r.bud_cnt||0,hdmRev:+r.hdm_rev||0,budRev:+r.bud_rev||0};});
     HPSPLIT={};(Array.isArray(hsp)?hsp:[]).forEach(r=>{const m=String(r.ym||'');if(/^\d{4}-\d{2}$/.test(m))HPSPLIT[m]={hdm:+r.hdm_cnt||0,bud:+r.bud_cnt||0,hdmRev:+r.hdm_rev||0,budRev:+r.bud_rev||0};});
-    try{AD=st&&st[0]?JSON.parse(st[0].value||'{}'):{};}catch(e){AD={};}
+    const pj=k=>{const r=(st||[]).find(o=>o.key===k);try{return r?JSON.parse(r.value||'{}'):{};}catch(e){return {};}};
+    ADLEG=pj('hp_adspend_bt');ADB=pj('hp_adspend_bt_bud');ADH=pj('hp_adspend_bt_hdm');rebuildAD();
     const base={};
     (agg||[]).forEach(r=>{const m=String(r.ym||'');if(!/^\d{4}-\d{2}$/.test(m))return;base[m]={m,otaRev:+r.ota_rev||0,otaCnt:+r.ota_cnt||0,hpRev:+r.hp_rev||0,hpCnt:+r.hp_cnt||0};});
     const keys=Array.from(new Set(Object.keys(base).concat(Object.keys(AD)))).filter(m=>/^\d{4}-\d{2}$/.test(m)).sort();
@@ -147,7 +152,7 @@ function cardHTML(x){
       '<span class="mrat"><span class="fee">OTA '+(x.rev?orat:'—')+'%</span> / <span class="adc">HP '+(x.rev?hrat:'—')+'%</span></span></div>'+
     '<div class="mrow"><div class="rl r-ota">🟧 OTA<span style="font-size:9px;color:#94a3b8;font-weight:700;display:block">返却=売上</span></div>'+'<div class="cell"><span class="k">件数</span><b>'+x.otaCnt+(OTASPLIT[x.m]?' <span style="font-size:9px;color:#94a3b8;font-weight:700">(B'+OTASPLIT[x.m].bud+'/H'+OTASPLIT[x.m].hdm+')</span>':'')+'</b></div>'+cellK('売上',yen(x.otaRev))+cellK('手数料 H18%/B16%',yen(x.fee))+cellK('CPA',(x.otaCnt?yen(x.otaCpa):'—'),' cpa')+'</div>'+
     '<div class="mrow"><div class="rl r-hp">🟦 HP獲得<span style="font-size:9px;color:#94a3b8;font-weight:700;display:block">成立月＝新規獲得</span></div>'+cellK('件数',x.hpCnt)+cellK('売上',yen(x.hpRev))+
-      '<div class="cell"><span class="k">広告費</span><input class="ad" type="number" data-m="'+x.m+'" value="'+(x.ad||'')+'" placeholder="0"></div>'+
+      '<div class="cell"><span class="k">広告費（計）</span><b data-r="adtot">'+(x.ad?yen(x.ad):'—')+'</b>'+((+ADLEG[x.m]||0)>0?'<span data-r="adleg" style="font-size:9.5px;color:#b45309;font-weight:700;display:block">旧入力 '+yen(ADLEG[x.m])+'（ブランド未定）'+(hasNew(x.m)?'・計に不使用':'・計に使用中')+'</span>':'')+'</div>'+
       '<div class="cell cpa"><span class="k">獲得CPA</span><b data-r="hpcpa">'+(x.hpCnt&&x.ad?yen(x.hpCpa):'—')+'</b></div></div>'+
     hpSubRows(x.m)+
     '<div class="mrow"><div class="rl" style="color:#7c3aed;font-weight:800">🟪 HP流通<span style="font-size:9px;color:#94a3b8;font-weight:700;display:block">返却月＝今月動く分</span></div>'+
@@ -160,25 +165,28 @@ function cardHTML(x){
       '<div class="cell cpa"><span class="k">CPA</span><b data-r="allcpa">'+(x.cnt?yen(x.allCpa):'—')+'</b></div></div>'+
     '</div>';
 }
-// HP獲得のブランド別内訳（BUDDICA／HANDYMAN）。広告費は1欄のままなのでCPAは合計行だけ
+// HP獲得のブランド別内訳（BUDDICA／HANDYMAN）。広告費はブランドごとに入力し、それぞれのCPAを出す
 function hpSubRows(m){
-  const sp=HPSPLIT[m]; if(!sp)return '';
-  const row=(lbl,col,c,r)=>'<div class="mrow" style="padding-top:2px;padding-bottom:2px"><div class="rl" style="font-size:11px;font-weight:800;color:'+col+';padding-left:10px;white-space:nowrap">└ '+lbl+'</div>'+
+  const sp=HPSPLIT[m]||{hdm:0,bud:0,hdmRev:0,budRev:0};
+  const row=(lbl,col,c,r,b,adv)=>'<div class="mrow" style="padding-top:2px;padding-bottom:2px"><div class="rl" style="font-size:11px;font-weight:800;color:'+col+';padding-left:10px;white-space:nowrap">└ '+lbl+'</div>'+
     '<div class="cell"><span class="k">件数</span><b style="font-size:13px">'+c+'</b></div>'+
     '<div class="cell"><span class="k">売上</span><b style="font-size:13px">'+yen(r)+'</b></div>'+
-    '<div class="cell"><span class="k">1件あたり</span><b style="font-size:13px">'+(c?yen(r/c):'—')+'</b></div>'+
-    '<div class="cell"></div></div>';
-  return row('BUDDICA','#0f766e',sp.bud,sp.budRev)+row('HANDYMAN','#1d4ed8',sp.hdm,sp.hdmRev);
+    '<div class="cell"><span class="k">広告費</span><input class="ad" type="number" data-m="'+m+'" data-b="'+b+'" value="'+(adv||'')+'" placeholder="0"></div>'+
+    '<div class="cell cpa"><span class="k">獲得CPA</span><b data-r="cpa'+b+'" style="font-size:14px">'+(c&&adv?yen(adv/c):'—')+'</b><span style="font-size:9.5px;color:#94a3b8;font-weight:700;display:block">1件 '+(c?yen(r/c):'—')+'</span></div></div>';
+  return row('BUDDICA','#0f766e',sp.bud,sp.budRev,'bud',+ADB[m]||0)+row('HANDYMAN','#1d4ed8',sp.hdm,sp.hdmRev,'hdm',+ADH[m]||0);
 }
 function render(){
   renderKpis();
   HPRET=hpRetAgg();
   $('tb').innerHTML=MONTHS.map(cardHTML).join('')||'<div style="color:#94a3b8;padding:20px;text-align:center">データなし</div>';
   $('tb').querySelectorAll('input.ad').forEach(el=>el.addEventListener('input',()=>{
-    const m=el.dataset.m; AD[m]=+el.value||0;
+    const m=el.dataset.m, b=el.dataset.b; (b==='hdm'?ADH:ADB)[m]=+el.value||0; rebuildAD();
     const i=MONTHS.findIndex(o=>o.m===m); if(i<0)return; MONTHS[i]=calc(MONTHS[i]); const x=MONTHS[i];
     const card=el.closest('.mcard');
     card.querySelector('[data-r=hpcpa]').textContent=(x.hpCnt&&x.ad?yen(x.hpCpa):'—');
+    card.querySelector('[data-r=adtot]').textContent=(x.ad?yen(x.ad):'—');
+    const lg=card.querySelector('[data-r=adleg]'); if(lg)lg.textContent='旧入力 '+yen(ADLEG[m])+'（ブランド未定）'+(hasNew(m)?'・計に不使用':'・計に使用中');
+    const sp=HPSPLIT[m]; if(sp){const c=b==='hdm'?sp.hdm:sp.bud, v=+el.value||0; card.querySelector('[data-r=cpa'+b+']').textContent=(c&&v?yen(v/c):'—');}
     card.querySelector('[data-r=cost]').textContent=yen(x.cost);
     card.querySelector('[data-r=allcpa]').textContent=(x.cnt?yen(x.allCpa):'—');
     HPRET=hpRetAgg(); // ②流通は全返却月に波及するので全カード更新
@@ -217,15 +225,18 @@ function renderHpList(){
   if(by['不明']&&by['不明'].length){h+='<div style="margin-top:10px;font-size:12px;color:#b45309">⚠️ 予約月(成立日)不明 '+by['不明'].length+'件＝原価算定不可（booked_at/created_at欠損）</div>';}
   $('hplist').innerHTML=h||'<div style="color:#94a3b8;padding:20px;text-align:center">データなし</div>';
 }
+async function saveKey(key,obj){
+  const clean={}; Object.keys(obj).forEach(k=>{if(+obj[k]>0)clean[k]=+obj[k];});
+  let r=await HMAuth.fetch(SB+'/rest/v1/bt_app_settings?key=eq.'+key,{method:'PATCH',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({value:JSON.stringify(clean)})});
+  let d=await r.json();
+  if(!Array.isArray(d)||!d.length){ r=await HMAuth.fetch(SB+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify({key:key,value:JSON.stringify(clean)})}); }
+  if(!r.ok)throw new Error(r.status);
+}
 async function saveAd(){
   setSt('保存中…'); $('msg').textContent='';
-  const clean={}; Object.keys(AD).forEach(k=>{if(+AD[k]>0)clean[k]=+AD[k];});
   try{
-    let r=await HMAuth.fetch(SB+'/rest/v1/bt_app_settings?key=eq.hp_adspend_bt',{method:'PATCH',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({value:JSON.stringify(clean)})});
-    let d=await r.json();
-    if(!Array.isArray(d)||!d.length){ r=await HMAuth.fetch(SB+'/rest/v1/bt_app_settings',{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify({key:'hp_adspend_bt',value:JSON.stringify(clean)})}); }
-    if(r.ok){$('msg').textContent='✅ 保存しました';setSt('保存OK');setTimeout(()=>{$('msg').textContent='';},2500);}
-    else{$('msg').textContent='保存失敗';setSt('保存失敗 '+r.status);}
+    await saveKey('hp_adspend_bt_bud',ADB); await saveKey('hp_adspend_bt_hdm',ADH); // 旧 hp_adspend_bt は書き換えない
+    $('msg').textContent='✅ 保存しました';setSt('保存OK');setTimeout(()=>{$('msg').textContent='';},2500);
   }catch(e){$('msg').textContent='保存失敗';setSt('保存失敗 '+e.message);}
 }
 HMAuth.require().then(load);
