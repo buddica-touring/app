@@ -418,7 +418,7 @@ window.FIN=(function(){
         [["HANDYMAN",B.h,FEE_H],["BUDDICA",B.b,FEE_B],["OTA（ブランド別なし）",B.ota,FEE_H]].forEach(([n,rev,rt])=>{if(!rev)return;const v=Math.round(rev*rt);R(m+'月分',n+' の予約サイト経由の売上 '+num(rev)+' × '+Math.round(rt*100)+'%','OTA手数料','—','<span class="sv-tg">自動</span> OTA',v,Math.round(v/(1+TAX)));});}
       else if(a==="広告運用"&&c)R(m+'月分','広告宣伝費 '+num(X.P.o["広告宣伝費"]||0)+' × '+Math.round(AD_OP*100)+'%','広告運用','—','<span class="sv-tg">自動</span> 計算',c.v,c.e);}
     else{((SP_PL.manRows)||[]).filter(r=>r.ym===ym&&r.amount!=null&&+r.amount!==0&&spBase(r.account)===a).forEach(r=>{const L=Array.isArray(r.breakdown)?r.breakdown:[],amt=+r.amount||0,rest=amt-bkSum(L),btn=' <button class="sv-bk" data-ym="'+ym+'" data-ac="'+esc(r.account)+'">'+(L.length?'内訳を直す':'内訳を書く')+'</button>';
-        if(isItk(a)){const P=itkLines(SP_PL,a,[ym]);(P.length?P:[{t:itkLbl(a),i:[mi(a,amt)],e:[me(a,amt)]}]).forEach(x=>R(m+'月分',esc(x.t),itkT(a)?ITK_T:'業務委託料',ITK_CO,'—',x.i[0],x.e[0]));return;}
+        if(isItk(a)){const Y=pfMonths(pfOf(ym)),j=Y.indexOf(ym),P=itkLines(SP_PL,a,Y).map(x=>({t:x.t,i:[x.i[j]],e:[x.e[j]]})).filter(x=>x.i[0]);(P.length?P:[{t:itkLbl(a),i:[mi(a,amt)],e:[me(a,amt)]}]).forEach(x=>R(m+'月分',esc(x.t),itkT(a)?ITK_T:'業務委託料',ITK_CO,'—',x.i[0],x.e[0]));return;}
         R(m+'月分','<b>'+esc(spLbl(r.account))+'</b>'+btn,'PLの手入力','—','<span class="sv-tg m">手入力</span> PL',mi(a,amt),me(a,amt));
         L.forEach(b=>R('','└ '+esc(b.t||'（内容なし）'),'内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,+b.a||0),me(a,+b.a||0)));
         if(L.length&&rest)R('','└ 内訳なし（PLの金額との差）','内訳','–','<span class="sv-tg m">手入力</span> 内訳',mi(a,rest),me(a,rest),'red');});}
