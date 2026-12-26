@@ -860,7 +860,7 @@ tr.arcHide{display:none!important}
   #viewPLS .fn-tw{max-width:100%;overscroll-behavior-x:contain}#viewPLS .fn-m{min-width:960px}#viewPLS .fn-m tr>th:first-child{position:sticky;left:0;z-index:1;background:#faf7f3}#viewPLS .fn-pl tr.tot>th:first-child{background:#fefce8}#viewPLS .fn-pl tr.pf>th:first-child{background:#fef9c3}
   #viewPL .fn-in{min-height:40px;font-size:16px}
   #viewFleet .fn-in{min-height:36px;font-size:16px}
-  #viewKpi iframe,#viewResale iframe{height:76vh!important;height:76dvh!important;min-height:420px!important}
+  #viewKpi iframe,#viewResale iframe,#viewMonthly iframe{height:76vh!important;height:76dvh!important;min-height:420px!important}
   #viewKpi a,#viewResale a{display:inline-flex;align-items:center;min-height:44px;padding:0 10px}
 }
 .fn-pl tbody th{position:sticky;left:0;background:#fff;z-index:1}.fn-pl tr.tot th{background:#fefce8}.fn-pl tr.tot.pf th{background:#fef9c3}
@@ -974,6 +974,7 @@ tr.arcHide{display:none!important}
     <button class="tabbtn" data-v="upc">📈 増車候補</button>
     <button class="tabbtn" data-v="pl">📒 PL</button>
     <button class="tabbtn" data-v="pls">📄 PLサマリ</button>
+    <button class="tabbtn" data-v="monthly">📅 月次データ</button>
     <button class="tabbtn" data-v="spend">🧾 支出</button>
     <button class="tabbtn" data-v="plan">数値計画シミュレーション</button>
     <button class="tabbtn" data-v="acc">🚨 事故対応</button>
@@ -1088,6 +1089,8 @@ tr.arcHide{display:none!important}
   <div id="viewSpend" style="display:none"><div id="finSpend" class="fn"></div></div>
   <div id="viewPL" style="display:none"><p class="mobile-table-help">表を横にスワイプすると、月別金額と合計を確認できます。</p><div id="finPL" class="fn"></div></div>
   <div id="viewPLS" style="display:none"><p class="mobile-table-help">表を横にスワイプすると、月別金額と合計を確認できます。</p><div id="finPLS" class="fn"></div></div>
+  <!-- 月次データ（オーナー指示 2026-12-26）：Global Lines の月次データ（サマリ・月次データ・清算）のページをそのまま埋め込む＝数字も作りも元のページと同時に変わる。開くたびに読み直し、離れたら閉じる。見られるのはスタッフログイン中だけ（下の hdm-token で今のログインを渡し、中継側で確かめる） -->
+  <div id="viewMonthly" style="display:none"><iframe id="monthlyFrame" data-src="https://nosh2318.github.io/spk-task/hdm-settlement.html" title="月次データ" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
   <div id="viewKpi" style="display:none"><div style="text-align:right;margin:0 0 6px"><a href="https://nosh2318.github.io/spk-task/bt-mtg-2026h2.html?fresh=0924l" target="_blank" rel="noopener" style="font-size:12px;color:#64748b">別タブで開く ↗</a></div><iframe id="kpiFrame" data-src="https://nosh2318.github.io/spk-task/bt-mtg-2026h2.html?fresh=0924l" title="KPI" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
   <!-- 事故対応（オーナー指示 2026-11-29）：APP の事故タブと同じ部品をログインなし・読取専用で表示（accident.html）。開くたびに読み直し、離れたら閉じる。編集は APP で -->
   <div id="viewAcc" style="display:none"><div class="acc-taxnote" style="font-size:11.5px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin:0 0 8px">💴 税込・税別：この画面の修理費・補償請求などの金額は、入力されたままの額です。税込か税別かの記録がないため、どちらか未確認です（税込・税別の両方は出していません）。</div><div style="text-align:right;margin:0 0 6px"><a href="index.html?tab=accident" target="_blank" rel="noopener" style="font-size:12px;color:#64748b">APPで編集 ↗</a></div><iframe id="accFrame" data-src="accident.html" title="事故対応" style="width:100%;height:calc(100vh - 150px);min-height:600px;border:1px solid #ece4da;border-radius:12px;background:#fff"></iframe></div>
@@ -2827,6 +2830,8 @@ document.querySelectorAll(".tabbtn").forEach(b=>b.addEventListener("click",()=>{
   $("viewPlan").style.display=v==="plan"?"":"none";
   $("viewAcc").style.display=v==="acc"?"":"none";
   {const f=$("accFrame");if(v==="acc")f.src=f.dataset.src+"?t="+Date.now();else if((f.getAttribute("src")||"about:blank")!=="about:blank")f.src="about:blank";}   // 事故対応：開くたびに最新を読む
+  $("viewMonthly").style.display=v==="monthly"?"":"none";
+  {const f=$("monthlyFrame");if(v==="monthly")f.src=f.dataset.src+"?t="+Date.now()+"#staff";else if((f.getAttribute("src")||"about:blank")!=="about:blank")f.src="about:blank";}   // 月次データ：開くたびに最新を読む
   document.documentElement.classList.toggle("plan-tab-open",v==="plan");
   if(v==="plan")showPlan();
   if(v==="upc")FIN.showUPC();   // 増車候補（オーナー指示 2026-12-03）：実績から増車すべきクラスを判定
@@ -2844,6 +2849,8 @@ document.querySelectorAll(".tabbtn").forEach(b=>b.addEventListener("click",()=>{
   if(v==="etc")renderEtc();
   if(v==="tire"){TIRE_V=null;renderTire();}
 }));
+// 月次データの枠から頼まれた時だけ、今のスタッフログインを枠へ渡す（渡す先は元のページだけに限る）
+addEventListener("message",async e=>{const f=$("monthlyFrame"),o=new URL(f.dataset.src).origin;if(e.source!==f.contentWindow||e.origin!==o||!e.data||e.data.type!=="hdm-token?")return;const token=await HMAuth.require();f.contentWindow.postMessage({type:"hdm-token",token},o);});
 // 仕入候補は独立タブと車両の準備メニューで同じ画面を使う。
 const HOSTV={proc:"viewProc",tire:"viewTire",etc:"viewEtc",coat:"viewCoat"};
 window.VL_PARK=function(){const pk=$("vlPark");Object.entries(HOSTV).forEach(([key,id])=>{if(key==="proc"&&!$("viewProcHome").hidden)return;const el=$(id);if(el&&el.parentNode!==pk){el.style.display="none";pk.appendChild(el);}});};
