@@ -90,7 +90,7 @@ function setSt(t){$('st').textContent=t;}
 async function sbGet(path){const r=await HMAuth.fetch(SB+'/rest/v1/'+path,{headers:{apikey:ANON,Authorization:'Bearer '+ANON}});if(!r.ok)throw new Error(r.status);return r.json();}
 async function sbPost(path,body){const r=await HMAuth.fetch(SB+'/rest/v1/'+path,{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify(body||{})});if(!r.ok)throw new Error(r.status);return r.json();}
 function nowYM(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
-let AD={}, MONTHS=[], HPACQ=[], TAB='cpa', HPRET={}, OTASPLIT={};
+let AD={}, MONTHS=[], HPACQ=[], TAB='cpa', HPRET={}, OTASPLIT={}, HPSPLIT={};
 // ②流通/返却：返却月ごとに、その月に返るHP予約の件数・獲得原価合計・平均CPA。{返却月:{cnt,cost,cpa}}
 function hpRetAgg(){
   const cntYm={}; HPACQ.forEach(r=>{if(r.ym)cntYm[r.ym]=(cntYm[r.ym]||0)+1;});
@@ -110,9 +110,10 @@ function calc(m){
 async function load(){
   setSt('読み込み中…');
   try{
-    const [agg,st,hpa,osp]=await Promise.all([sbPost('rpc/bt_cost_cpa',{}),sbGet('bt_app_settings?select=value&key=eq.hp_adspend_bt'),sbPost('rpc/bt_hp_acq',{}),sbPost('rpc/bt_ota_brand_split',{}).catch(()=>[])]);
+    const [agg,st,hpa,osp,hsp]=await Promise.all([sbPost('rpc/bt_cost_cpa',{}),sbGet('bt_app_settings?select=value&key=eq.hp_adspend_bt'),sbPost('rpc/bt_hp_acq',{}),sbPost('rpc/bt_ota_brand_split',{}).catch(()=>[]),sbPost('rpc/bt_hp_brand_split',{}).catch(()=>[])]);
     HPACQ=Array.isArray(hpa)?hpa:[];
     OTASPLIT={};(Array.isArray(osp)?osp:[]).forEach(r=>{const m=String(r.ym||'');if(/^\d{4}-\d{2}$/.test(m))OTASPLIT[m]={hdm:+r.hdm_cnt||0,bud:+r.bud_cnt||0,hdmRev:+r.hdm_rev||0,budRev:+r.bud_rev||0};});
+    HPSPLIT={};(Array.isArray(hsp)?hsp:[]).forEach(r=>{const m=String(r.ym||'');if(/^\d{4}-\d{2}$/.test(m))HPSPLIT[m]={hdm:+r.hdm_cnt||0,bud:+r.bud_cnt||0,hdmRev:+r.hdm_rev||0,budRev:+r.bud_rev||0};});
     try{AD=st&&st[0]?JSON.parse(st[0].value||'{}'):{};}catch(e){AD={};}
     const base={};
     (agg||[]).forEach(r=>{const m=String(r.ym||'');if(!/^\d{4}-\d{2}$/.test(m))return;base[m]={m,otaRev:+r.ota_rev||0,otaCnt:+r.ota_cnt||0,hpRev:+r.hp_rev||0,hpCnt:+r.hp_cnt||0};});
@@ -148,6 +149,7 @@ function cardHTML(x){
     '<div class="mrow"><div class="rl r-hp">🟦 HP獲得<span style="font-size:9px;color:#94a3b8;font-weight:700;display:block">成立月＝新規獲得</span></div>'+cellK('件数',x.hpCnt)+cellK('売上',yen(x.hpRev))+
       '<div class="cell"><span class="k">広告費</span><input class="ad" type="number" data-m="'+x.m+'" value="'+(x.ad||'')+'" placeholder="0"></div>'+
       '<div class="cell cpa"><span class="k">獲得CPA</span><b data-r="hpcpa">'+(x.hpCnt&&x.ad?yen(x.hpCpa):'—')+'</b></div></div>'+
+    hpSubRows(x.m)+
     '<div class="mrow"><div class="rl" style="color:#7c3aed;font-weight:800">🟪 HP流通<span style="font-size:9px;color:#94a3b8;font-weight:700;display:block">返却月＝今月動く分</span></div>'+
       '<div class="cell"><span class="k">件数(返却)</span><b data-r="hpretcnt" data-m="'+x.m+'">'+(HPRET[x.m]?HPRET[x.m].cnt+'件':'—')+'</b></div>'+
       '<div class="cell"><span class="k">獲得原価計</span><b data-r="hpretcost" data-m="'+x.m+'">'+(HPRET[x.m]?yen(HPRET[x.m].cost):'—')+'</b></div>'+
@@ -157,6 +159,16 @@ function cardHTML(x){
       '<div class="cell"><span class="k">コスト</span><b data-r="cost">'+yen(x.cost)+'</b></div>'+
       '<div class="cell cpa"><span class="k">CPA</span><b data-r="allcpa">'+(x.cnt?yen(x.allCpa):'—')+'</b></div></div>'+
     '</div>';
+}
+// HP獲得のブランド別内訳（BUDDICA／HANDYMAN）。広告費は1欄のままなのでCPAは合計行だけ
+function hpSubRows(m){
+  const sp=HPSPLIT[m]; if(!sp)return '';
+  const row=(lbl,col,c,r)=>'<div class="mrow" style="padding-top:2px;padding-bottom:2px"><div class="rl" style="font-size:11px;font-weight:800;color:'+col+';padding-left:10px;white-space:nowrap">└ '+lbl+'</div>'+
+    '<div class="cell"><span class="k">件数</span><b style="font-size:13px">'+c+'</b></div>'+
+    '<div class="cell"><span class="k">売上</span><b style="font-size:13px">'+yen(r)+'</b></div>'+
+    '<div class="cell"><span class="k">1件あたり</span><b style="font-size:13px">'+(c?yen(r/c):'—')+'</b></div>'+
+    '<div class="cell"></div></div>';
+  return row('BUDDICA','#0f766e',sp.bud,sp.budRev)+row('HANDYMAN','#1d4ed8',sp.hdm,sp.hdmRev);
 }
 function render(){
   renderKpis();
