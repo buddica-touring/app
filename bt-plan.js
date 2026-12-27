@@ -143,8 +143,26 @@ window.BP=(function(){
   let IN_READY=false;
   async function loadIn(){
     try{const {data:row,error}=await sb.from("bt_plan_scenario").select("data").eq("id","shared").maybeSingle();if(error)throw error;
-      const bp=row&&plainObject(row.data)&&plainObject(row.data.bizPlan)?row.data.bizPlan:{};IN=plainObject(bp.cls)?bp.cls:{};IN_READY=true;}
+      const bp=row&&plainObject(row.data)&&plainObject(row.data.bizPlan)?row.data.bizPlan:{};IN=plainObject(bp.cls)?bp.cls:{};IN_READY=true;FIX=row&&plainObject(row.data)&&plainObject(row.data.bizPlanFix)?row.data.bizPlanFix:null;}
     catch(e){IN={};IN_READY=false;}
+  }
+  // 「計画と実績」で比べる計画を固定（2026-12-27「今日の計画で固定」）：bt_plan_scenario id='shared' の data.bizPlanFix={at,s4:{ym:{s,pf,n,o1,o2,c}},s8:{…}}（税込）。計画を変えたら「今の計画で固定し直す」
+  let FIX=null, FIX_TRY=false;
+  function snapPlan(){const keep=SCN, out={at:new Date().toISOString()};
+    try{Object.keys(BP_CFG.scenarios).forEach(k=>{setScn(k);const t={};D.M.forEach(m=>{const p=monthRow(m,true), A=p.b['BT|AA']||{rd:0,ad:0};
+      t[m]={s:Math.round(p.pl.inc["売上高"]||0),pf:Math.round(p.pl.inc["営業利益"]||0),n:p.b.ALL.n,o1:p.b.ALL.ad?p.b.ALL.rd/p.b.ALL.ad:0,o2:(p.b.ALL.ad-A.ad)?(p.b.ALL.rd-A.rd)/(p.b.ALL.ad-A.ad):0,c:p.ct||0};});out[k]=t;});}
+    finally{setScn(keep);}return out;}
+  async function saveFix(){
+    if(RO||!IN_READY)throw Error("not ready");const fx=snapPlan();
+    for(let i=0;i<5;i++){
+      const {data:row,error:re}=await sb.from("bt_plan_scenario").select("data,updated_at").eq("id","shared").maybeSingle();if(re)throw re;
+      const data=row&&plainObject(row.data)?JSON.parse(JSON.stringify(row.data)):{version:2};data.bizPlanFix=fx;
+      const r=row?await sb.from("bt_plan_scenario").update({data}).eq("id","shared").eq("updated_at",row.updated_at).select("updated_at")
+                 :await sb.from("bt_plan_scenario").insert({id:"shared",data}).select("updated_at");
+      if(r.error){if(!row&&r.error.code==="23505")continue;throw r.error;}
+      if(r.data&&r.data.length){FIX=fx;return;}
+    }
+    throw Error("conflict");
   }
   async function saveIn(){
     if(RO)return;
@@ -531,7 +549,7 @@ window.BP=(function(){
     const {M,cur}=D, tv=TAXV, ex=v=>tv==="inc"?v:v/TX, DUP=D.DUP||{};
     const aa=o=>o.b['BT|AA']||{rd:0,ad:0,n:0};
     const C=M.map(m=>{const p=monthRow(m,true), a=D.A[m], st=m<cur?'done':(m===cur?'now':'fut'), mt=(a&&a.mt)||{}, dp=DUP[m]||0;
-      const pl={s:ex(p.pl.inc["売上高"]||0),pf:ex(p.pl.inc["営業利益"]||0),n:p.b.ALL.n,o1:p.b.ALL.ad?p.b.ALL.rd/p.b.ALL.ad:0,o2:(p.b.ALL.ad-aa(p).ad)?(p.b.ALL.rd-aa(p).rd)/(p.b.ALL.ad-aa(p).ad):0,c:p.ct||0};
+      const fz=FIX&&FIX[SCN]&&FIX[SCN][m], pl=fz?{s:ex(fz.s),pf:ex(fz.pf),n:fz.n,o1:fz.o1,o2:fz.o2,c:fz.c}:{s:ex(p.pl.inc["売上高"]||0),pf:ex(p.pl.inc["営業利益"]||0),n:p.b.ALL.n,o1:p.b.ALL.ad?p.b.ALL.rd/p.b.ALL.ad:0,o2:(p.b.ALL.ad-aa(p).ad)?(p.b.ALL.rd-aa(p).rd)/(p.b.ALL.ad-aa(p).ad):0,c:p.ct||0};
       pl.r=pl.c?pl.s/pl.c:0;pl.m=pl.s?pl.pf/pl.s:0;
       let ac=null;if(a&&a.mt){const o=monthRow(m,false), s=(+mt.tot_r||0)-dp, c=+mt.tot_c||0;
         ac={s:ex(s),pf:st==='done'?ex((o.pl.inc["営業利益"]||0)-dp):null,n:o.b.ALL.n,o1:o.b.ALL.ad?o.b.ALL.rd/o.b.ALL.ad:0,o2:(o.b.ALL.ad-aa(o).ad)?(o.b.ALL.rd-aa(o).rd)/(o.b.ALL.ad-aa(o).ad):0,c,dp:ex(dp)};
@@ -553,10 +571,15 @@ window.BP=(function(){
         return '<td class="'+c+'">'+t+'</td>';}).join('')+'<td class="tc"></td></tr>';});
     h+='</tbody>';
     const dpT=Object.keys(D.DUP||{}).filter(m=>m>=M[0]).reduce((t,m)=>t+D.DUP[m],0);
-    body.innerHTML=subBar()+topBar()
+    const fd=FIX&&FIX[SCN]?new Date(FIX.at):null, fdl=fd?fd.getFullYear()+'/'+(fd.getMonth()+1)+'/'+fd.getDate()+' '+String(fd.getHours()).padStart(2,'0')+':'+String(fd.getMinutes()).padStart(2,'0'):'';
+    const fixBar='<div class="bp-tk-fx">'+(fd?'計画は <b>'+fdl+' 時点</b> で固定した数字です。':'計画はまだ固定していません（今の計算をそのまま表示）。')+(RO?'':' <button class="btn" id="bpFix">'+(fd?'今の計画で固定し直す':'今の計画で固定する')+'</button>')+'</div>';
+    body.innerHTML=subBar()+topBar()+fixBar
       +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl bp-tk">'+h+'</table></div>'
       +'<div class="bp-foot">計画＝「事業計画」と同じ数字（上の 4台追加／8台追加 に従う）。全体の数字です。終わった月は実績と差異（実績−計画）。今月と先の月は、今入っている予約の数字（途中）と、計画に対する進み具合（予約済み÷計画）で、差額は出しません。営業利益は終わった月だけ。実績の売上高は店舗KPIと同じ数え方（返却月・予約＋予約外）から、会計の予約外売上「現地決済(電話予約)」（同じ予約の金額を二重に数えている分）を除いています。そのため店舗KPI・PLの売上高より、この分だけ小さくなります'+(dpT?'（この期間 '+yen(ex(dpT))+'）':'')+'。</div>';
     bindSub(body);bindTop(body);
+    const fb=$("bpFix");if(fb)fb.onclick=async()=>{fb.disabled=true;fb.textContent='保存中…';try{await saveFix();renderTrack();}catch(e){fb.disabled=false;fb.textContent='保存できませんでした（もう一度）';}};
+    // まだ固定が無ければ、着地見込みが読み込まれた後に一度だけ自動で固定（本部の見るだけ画面ではしない）
+    if(!FIX&&!FIX_TRY&&!RO&&IN_READY&&LAND&&Object.keys(LAND).length){FIX_TRY=true;saveFix().then(()=>{if(SUB==="track")renderTrack();}).catch(e=>console.warn("[BP] 計画の固定",e&&e.message));}
   }
   function render(){if(SUB==="track")renderTrack();else if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else if(SUB==="msum")renderPlan(true,true);else renderSim();}
   // 内訳サマリ（オーナー 2026-12-27「内訳のサマリを新規タブで追加」→同日「それぞれの合計とグロスだけ」）：renderPlan(true,true)＝ブランド計とグロスだけ、月が横
