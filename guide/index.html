@@ -200,6 +200,24 @@ body.bv3 #langbar,body.bv3 .wrap>.top,body.bv3 .status,body.bv3 #termsAlert,body
 #bvnav svg{width:28px;height:28px}
 .bvnote{font-size:14px;color:#5F6672;line-height:1.6}
 body.bv3>button[aria-label="再読み込み"]{display:none!important}
+/* ★12/27 BUDDICAチャット（連絡タブ）。受け箱は bt_guide_msgs（bt_guide_chat_send / bt_guide2_extra）。HANDYMANの仕組み・名前は出さない */
+.bvchat h2{font-size:20px;font-weight:800;color:#0F1A33;margin:0;display:flex;align-items:center;gap:8px}.bvchat h2 svg{width:24px;height:24px;color:#ee6a1c}
+.bvchat .bvnote{margin-top:4px}
+.bvlog{display:flex;flex-direction:column;gap:8px;margin:12px 0;max-height:50vh;overflow-y:auto}
+.bvlog:empty{display:none}
+.bvlog .m{max-width:82%;padding:10px 12px;border-radius:14px;font-size:16px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.bvlog .m small{display:block;font-size:12px;opacity:.7;margin-top:4px}
+.bvlog .c{align-self:flex-end;background:#FDE9DB;color:#3a2a1c;border-bottom-right-radius:4px}
+.bvlog .s{align-self:flex-start;background:#F2F4F8;color:#0F1A33;border-bottom-left-radius:4px}
+.bvlog .s b{display:block;font-size:12px;color:#c85a12;margin-bottom:2px}
+.bvchat textarea{width:100%;box-sizing:border-box;min-height:84px;border:1.5px solid #d5dae3;border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;resize:vertical}
+.bvchat .bvsend{margin-top:8px;width:100%;min-height:52px;border:0;border-radius:12px;background:#ee6a1c;color:#fff;font-size:17px;font-weight:800}
+.bvchat .bvsend:disabled{opacity:.5}
+.bvchat .bvcmsg{font-size:14px;color:#B3262E;margin-top:6px;min-height:1em}
+.bvchat .bvcmsg.ok{color:#0a8f4e}
+.bvreply{display:flex;align-items:center;gap:12px;width:100%;border:2px solid #ee6a1c;background:#fff;border-radius:16px;padding:14px 16px;font:inherit;text-align:left;color:#0F1A33}
+.bvreply b{display:block;font-size:17px}.bvreply small{font-size:14px;color:#5F6672}.bvreply svg{width:28px;height:28px;color:#ee6a1c;flex-shrink:0}
+#bvnav button{position:relative}.bvdot{position:absolute;top:10px;left:calc(50% + 8px);width:12px;height:12px;border-radius:6px;background:#D92D20;border:2px solid #fff}
 </style></head>
 <body><div class="wrap">
 <div id="langbar" style="display:flex;gap:6px;justify-content:flex-end;margin-bottom:10px;"><button onclick="setLang('ja')" data-lang="ja" style="font-size:12px;font-weight:800;padding:6px 12px;border-radius:8px;border:1px solid #333;background:#1a1a1e;color:#ddd;cursor:pointer;">日本語</button><button onclick="setLang('en')" data-lang="en" style="font-size:12px;font-weight:800;padding:6px 12px;border-radius:8px;border:1px solid #333;background:#1a1a1e;color:#ddd;cursor:pointer;">EN</button><button onclick="setLang('zh')" data-lang="zh" style="font-size:12px;font-weight:800;padding:6px 12px;border-radius:8px;border:1px solid #333;background:#1a1a1e;color:#ddd;cursor:pointer;">繁體</button><button onclick="setLang('ko')" data-lang="ko" style="font-size:12px;font-weight:800;padding:6px 12px;border-radius:8px;border:1px solid #333;background:#1a1a1e;color:#ddd;cursor:pointer;">한국어</button></div>
@@ -1286,6 +1304,15 @@ var Q=new URLSearchParams(location.search);/* 公開スイッチ：true で全�
 var L=function(){return (typeof LANG!=='undefined'&&LANG)||'ja';};
 var W={
  steps:{ja:['準備','前日','受け取り','利用中','返す日','完了'],en:['Prep','Eve','Pickup','Driving','Return','Done'],zh:['準備','前一天','取車','使用中','還車日','完成'],ko:['준비','전날','수령','이용 중','반납일','완료']},
+ chatH:{ja:'チャットで連絡',en:'Message us',zh:'用訊息聯絡',ko:'메시지로 연락'},
+ chatN:{ja:'営業時間（9:00〜19:00）にスタッフがお返事します。お返事はこのページに届き、メールでもお知らせします。お急ぎの方はお電話ください。',en:'Our staff replies during business hours (9:00–19:00). Replies appear on this page and we also let you know by email. For urgent matters, please call.',zh:'工作人員於營業時間（9:00〜19:00）回覆。回覆會顯示在此頁面，並以電子郵件通知您。緊急時請來電。',ko:'영업시간(9:00~19:00)에 직원이 답변합니다. 답변은 이 페이지에 도착하며 이메일로도 알려 드립니다. 급한 경우 전화해 주세요.'},
+ chatPh:{ja:'メッセージを入力',en:'Type a message',zh:'輸入訊息',ko:'메시지 입력'},chatSend:{ja:'送る',en:'Send',zh:'送出',ko:'보내기'},
+ chatStaff:{ja:'スタッフ',en:'Staff',zh:'工作人員',ko:'직원'},chatSent:{ja:'送りました。スタッフがお返事します',en:'Sent. Our staff will reply.',zh:'已送出。工作人員將回覆您。',ko:'보냈습니다. 직원이 답변드립니다.'},
+ chatErr:{ja:'送れませんでした。お電話かLINEでご連絡ください',en:'Could not send. Please call us or message us on LINE.',zh:'無法送出。請來電或透過LINE聯絡。',ko:'보내지 못했습니다. 전화 또는 LINE으로 연락해 주세요.'},
+ chatMany:{ja:'送信が多すぎます。しばらくしてからお送りください',en:'Too many messages. Please try again later.',zh:'訊息過多，請稍後再試。',ko:'메시지가 너무 많습니다. 잠시 후 다시 보내 주세요.'},
+ chatClosed:{ja:'このご予約のチャットは終了しました。お電話かLINEでご連絡ください',en:'Chat for this booking has ended. Please call us or message us on LINE.',zh:'此預約的訊息功能已結束。請來電或透過LINE聯絡。',ko:'이 예약의 채팅은 종료되었습니다. 전화 또는 LINE으로 연락해 주세요.'},
+ replyT:{ja:'スタッフからお返事があります',en:'You have a reply from our staff',zh:'工作人員已回覆您',ko:'직원의 답변이 있습니다'},replyS:{ja:'タップして読む',en:'Tap to read',zh:'點此查看',ko:'눌러서 읽기'},
+ orTel:{ja:'お電話・LINEでも',en:'Or call / LINE',zh:'也可來電或LINE',ko:'전화·LINE으로도'},
  tabs:{ja:['予約','変更','車両','連絡'],en:['Booking','Change','Car','Contact'],zh:['預約','變更','車輛','聯絡'],ko:['예약','변경','차량','연락']},
  home:{ja:'ホームへ',en:'Home',zh:'回首頁',ko:'홈으로'},rno:{ja:'予約番号',en:'Booking no.',zh:'預約編號',ko:'예약 번호'},shopName:{ja:'BUDDICA 高松店',en:'BUDDICA Takamatsu',zh:'BUDDICA 高松店',ko:'BUDDICA 다카마쓰점'},
  todoLeft:{ja:'まだ済んでいない手続き',en:'Still to do',zh:'尚未完成的手續',ko:'아직 남은 절차'},
@@ -1327,11 +1354,40 @@ function stage(r){var td=jst().slice(0,10),now=jst().slice(11,16),s=r.start_date
   if(!s)return 0;var dd=function(a){return Math.round((Date.parse(a+'T00:00:00Z')-Date.parse(td+'T00:00:00Z'))/864e5);};
   if(td>e||(td===e&&r.__done))return 5;if(td===e)return 4;if(td>s)return 3;if(td===s)return (r.start_time&&now<r.start_time)?2:3;if(dd(s)===1)return 1;return 0;}
 var TABV='home';
+/* ★12/27 チャットの公開スイッチ：false＝?chat=1 の時だけ出す（今の画面と同じ）。true＝BUDDICAの予約の全員に出す */
+var BCHAT_DEFAULT=false;
+var CHAT=[],CHON=false,CHDEMO=!!Q.get('demo');
+function chatOn(){var r=RES||{};if(!(BCHAT_DEFAULT||Q.get('chat')==='1'))return false;if((r.brand||'BUDDICA')==='HDM')return false;if(/キャンセル|cancel/i.test(r.status||''))return false;return !!(TOKEN||CHDEMO);}
+function hm2(a){if(!a)return '';var d=new Date(Date.parse(a)+9*3600e3).toISOString();return d.slice(5,10).replace('-','/')+' '+d.slice(11,16);}
+var SEENK='bt_chat_seen_'+(TOKEN||'demo');function seenAt(){try{return localStorage.getItem(SEENK)||'';}catch(_){return '';}}
+function lastIsStaff(){var m=CHAT,l=m.length?m[m.length-1]:null;return !!(l&&l.who==='staff'&&String(l.at||'')>seenAt());}
+function markSeen(){var l=CHAT.length?CHAT[CHAT.length-1]:null;if(l&&l.who==='staff')try{localStorage.setItem(SEENK,String(l.at||''));}catch(_){}}
+function chatPaint(){var b=q('#bvlog');if(b){b.innerHTML=CHAT.map(function(m){var st=m.who==='staff';return '<div class="m '+(st?'s':'c')+'">'+(st?'<b class="bvt-cs">'+t('chatStaff')+'</b>':'')+esc2(m.body||(m.kind==='arrived'?'空港に着きました':m.kind==='late'?'少し遅れます':''))+'<small>'+esc2(hm2(m.at))+'</small></div>';}).join('');b.scrollTop=b.scrollHeight;}
+  if(TABV==='ask')markSeen();
+  var nb=q('#bvnav [data-k="ask"]');if(nb){var dt=nb.querySelector('.bvdot');var on=lastIsStaff();if(on&&!dt){dt=document.createElement('i');dt.className='bvdot';nb.appendChild(dt);}if(dt)dt.hidden=!on;}
+  if(TABV==='home')paintHome();}
+async function chatLoad(){if(!CHON)return;if(CHDEMO){if(!CHAT.length)CHAT=[{who:'cust',body:'チャイルドシートを1つ追加できますか？',at:new Date(Date.now()-50*60e3).toISOString()},{who:'staff',body:'ご連絡ありがとうございます。1つご用意できます。当日お車に取り付けてお渡しします。',at:new Date(Date.now()-20*60e3).toISOString()}];chatPaint();return;}
+  var x=await rpc('bt_guide2_extra',{p_token:TOKEN});if(x&&Array.isArray(x.chat)){CHAT=x.chat;chatPaint();}}
+async function chatSend(){var tx=q('#bvctx'),bt=q('#bvcsend'),mg=q('#bvcmsg');var v=(tx.value||'').trim();if(!v)return;if(typeof RO!=='undefined'&&RO&&!CHDEMO)return;
+  bt.disabled=true;mg.className='bvcmsg';mg.textContent='';
+  if(CHDEMO){CHAT=CHAT.concat([{who:'cust',body:v,at:new Date().toISOString()}]);tx.value='';mg.className='bvcmsg ok';mg.textContent=t('chatSent');chatPaint();bt.disabled=false;return;}
+  var r=await rpc('bt_guide_chat_send',{p_token:TOKEN,p_body:v,p_kind:'chat'});
+  if(r&&r.ok){tx.value='';mg.className='bvcmsg ok';mg.textContent=t('chatSent');await chatLoad();}
+  else{mg.textContent=t(r&&r.error==='too_many'?'chatMany':r&&(r.error==='closed'||r.error==='cancelled')?'chatClosed':'chatErr');}
+  bt.disabled=false;}
+window.bvChatSend=chatSend;
+function chatBuild(){CHON=chatOn();if(!CHON)return;
+  var c=document.createElement('section');c.className='bvc bvchat';c.id='bvchat';
+  c.innerHTML='<h2>'+ic('chat')+'<span class="bvt-ch">'+t('chatH')+'</span></h2><div class="bvnote bvt-cn">'+t('chatN')+'</div><div class="bvlog" id="bvlog"></div><textarea id="bvctx" maxlength="500"></textarea><button class="bvsend bvt-cs2" id="bvcsend" onclick="bvChatSend()">'+t('chatSend')+'</button><div class="bvcmsg" id="bvcmsg"></div>';
+  var h=q('#bvp-ask .bvh1');h.after(c);q('#bvctx').placeholder=t('chatPh');
+  if(typeof RO!=='undefined'&&RO&&!CHDEMO){q('#bvctx').disabled=true;q('#bvcsend').disabled=true;}
+  var o=document.createElement('div');o.className='bvlh bvt-or';o.style.margin='18px 2px 0';o.textContent=t('orTel');c.after(o);
+  chatLoad();setInterval(function(){if(TABV==='ask'||TABV==='home')chatLoad();},30000);}
 function q(s){return document.querySelector(s);}
 function pane(id){return q('#bvp-'+id);}
 function move(sel,id){var el=typeof sel==='string'?q(sel):sel;if(el&&pane(id)){el.classList.remove('collapsed');pane(id).appendChild(el);}}
 function cardOf(sel){var e=q(sel);return e?e.closest('.card'):null;}
-function go3(k){TABV=k;document.querySelectorAll('.bvpane').forEach(function(p){p.classList.toggle('on',p.id==='bvp-'+k);});document.querySelectorAll('#bvnav button').forEach(function(b){b.classList.toggle('on',b.dataset.k===k);});if(k==='home')paintHome();scrollTo(0,0);}
+function go3(k){TABV=k;document.querySelectorAll('.bvpane').forEach(function(p){p.classList.toggle('on',p.id==='bvp-'+k);});document.querySelectorAll('#bvnav button').forEach(function(b){b.classList.toggle('on',b.dataset.k===k);});if(k==='home')paintHome();if(CHON)chatPaint();scrollTo(0,0);}
 window.bvGo=go3;
 window.bvFix=function(k){var m={line:['ask','#bvp-ask .line-btn'],pu:['chg','.pu-pick'],lic:['res','#licCard'],terms:['res','#card2'],dmg:['car','#card1']}[k];if(!m)return;go3(m[0]);setTimeout(function(){var el=q(m[1]);if(el)try{el.scrollIntoView({block:'center'});}catch(_){el.scrollIntoView();}},60);};
 function vis(sel){var e=q(sel);return !!(e&&e.style.display!=='none'&&e.innerHTML.trim());}
@@ -1352,6 +1408,7 @@ function paintHome(){if(!RES)return;var r=RES,s=stage(r),h='';
     h+='<section class="bvc"><div class="bvlh">'+t(s>2?'todoLeft':'todo')+(lf.length?' ・ '+t('left')+' '+lf.length:'')+'</div>'+(lf.length?'':'<div class="bvnote">'+t('allok')+'</div>')+
      lf.map(function(x){return '<button class="bvrow" onclick="bvFix(\''+x.k+'\')"'+(x.lock?' disabled':'')+'><span class="l"><b>'+x.n+'</b>'+(x.sub?'<small>'+x.sub+'</small>':'')+'</span>'+(x.lock?'':'<span class="act">'+t('doIt')+'</span>')+'</button>';}).join('')+
      (T.length-lf.length?'<div class="bvnote" style="color:#0a8f4e;font-weight:700;margin-top:6px">✓ '+t('done')+'：'+T.filter(function(x){return x.ok;}).map(function(x){return x.n;}).join('・')+'</div>':'')+'</section>';}
+  if(CHON&&lastIsStaff())h=h.replace('<section class="bvc bvhero"','<button class="bvreply" onclick="bvGo(\'ask\')">'+ic('chat')+'<span><b>'+t('replyT')+'</b><small>'+t('replyS')+'</small></span></button><section class="bvc bvhero"');
   if(L()==='en'||L()==='ko')h=h.replace(/・/g,' · ').replace(/：/g,': ');
   pane('home').innerHTML=h;}
 function build(){
@@ -1376,11 +1433,13 @@ function build(){
   var nv=document.createElement('nav');nv.id='bvnav';nv.innerHTML=[['res','doc'],['chg','edit'],['car','car'],['ask','chat']].map(function(x,i){return '<button data-k="'+x[0]+'" onclick="bvGo(document.getElementById(\'bvp-'+x[0]+'\').classList.contains(\'on\')?\'home\':\''+x[0]+'\')">'+ic(x[1])+'<span class="bvt-nav" data-i="'+i+'">'+t('tabs')[i]+'</span></button>';}).join('');document.body.appendChild(nv);
   q('#bvlang').onclick=function(){var o=['ja','en','zh','ko'],n=o[(o.indexOf(L())+1)%4];setLang(n);};
   var _al=window.applyLang;if(typeof _al==='function')window.applyLang=function(){_al.apply(this,arguments);relabel();};
-  go3('home');}
+  chatBuild();
+  go3(Q.get('tab')==='ask'?'ask':'home');}
 function relabel(){var b=q('#bvlang');if(b)b.textContent={ja:'日本語',en:'EN',zh:'繁體',ko:'한국어'}[L()];
   document.querySelectorAll('.bvt-home').forEach(function(e){e.textContent=t('home');});
   document.querySelectorAll('.bvt-tab,.bvt-nav').forEach(function(e){e.textContent=t('tabs')[+e.dataset.i];});
-  var m={'.bvt-chg':'chgNote','.bvt-tb':'telBig','.bvt-tbs':'telBigSub','.bvt-lb':'lineBig','.bvt-sos':'sos','.bvt-soss':'sosSub'};Object.keys(m).forEach(function(s){document.querySelectorAll(s).forEach(function(e){e.textContent=t(m[s]);});});
+  var m={'.bvt-ch':'chatH','.bvt-cn':'chatN','.bvt-cs':'chatStaff','.bvt-cs2':'chatSend','.bvt-or':'orTel','.bvt-chg':'chgNote','.bvt-tb':'telBig','.bvt-tbs':'telBigSub','.bvt-lb':'lineBig','.bvt-sos':'sos','.bvt-soss':'sosSub'};Object.keys(m).forEach(function(s){document.querySelectorAll(s).forEach(function(e){e.textContent=t(m[s]);});});
+  var ct=q('#bvctx');if(ct)ct.placeholder=t('chatPh');
   if(TABV==='home')paintHome();}
 // デモで段階を見る（?demo=…&ph=prep|eve|go|using|back|after）。本物の予約には効かない
 function demoShift(){var ph=Q.get('ph');if(!Q.get('demo')||!ph||!RES)return;var off={prep:[5,7],eve:[1,3],go:[0,2],using:[-1,1],back:[-2,0],after:[-3,-1]}[ph];if(!off)return;
