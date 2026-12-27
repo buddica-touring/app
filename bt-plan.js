@@ -493,7 +493,7 @@ window.BP=(function(){
     if(VIEW==="all"){
       brBlocks(BR);
       R.push(['§全体（グロス：BUDDICA＋HANDYMAN、売上・費用は差し引き前の総額）']);
-      blk('ALL','BUDDICA＋HANDYMAN','bp-k');
+      blk('ALL','BUDDICA＋HANDYMAN','bp-k gr');
       R.push(['【売上高】（店舗KPIの売上）',pl("売上高"),{t:'sum'},'tot']);SF=R[R.length-1][1];
       BR.forEach(([k,lb])=>R.push(['└ '+lb,bv(k,x=>ex(x.sales)),{t:'sum'},'sub']));
       R.push(['└ 未配車・予約外売上・売上枠',o=>o&&!o.onlySales?ex(o.other):null,{t:'sum'},'sub']);
