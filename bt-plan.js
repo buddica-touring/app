@@ -23,6 +23,10 @@ window.BP=(function(){
     //   β＝0.52＝那覇店の2026年2〜12月の実績で、売上の山谷に対して1日単価がどれだけ動いたか（月の売上の倍率と1日単価の倍率の回帰、相関0.82）
     season:{1:290900,2:306270,3:437130,4:408810,5:417250,6:342995,7:379465,8:560295,9:409060,10:453800,11:459515,12:373715},
     seasonBeta:0.52,
+    // 実績・予約に合わせる（オーナー 2026-12-27「実績から整合性合わせて」「データと」）：月ごとに、実績（終わった月）・入っている予約（今月・先の月）の単価の倍率を、
+    //   貸出日数に応じた重み（日数÷（日数＋calK））で統計の倍率と混ぜる。予約が少ない月はほぼ統計のまま、多い月ほど実績・予約に寄る。
+    //   実績・予約の倍率＝その月の売上÷（その月の貸出日数×クラスごとの11・12月の1日単価）＝クラスの混ざり方の違いを除いた値
+    calK:300,
     seasonSrc:"香川県の延べ宿泊者数（観光庁 宿泊旅行統計調査、2024・2025年の月別平均）"
   };
   const F=()=>FIN._bp;
@@ -32,7 +36,10 @@ window.BP=(function(){
 
   const months=()=>{const a=[];for(let i=0;i<12;i++)a.push(F().addYm(BP_CFG.fyStart,i));return a;};
   const dim=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
-  const sIdx=(()=>{const v=BP_CFG.season,bm=BP_CFG.base.map(x=>+x.slice(5)),b0=bm.reduce((t,m)=>t+v[m],0)/bm.length,P={};for(let m=1;m<=12;m++)P[m]=1+BP_CFG.seasonBeta*(v[m]/b0-1);const mu=Object.values(P).reduce((a,b)=>a+b,0)/12;return ym=>P[+ym.slice(5)]/mu;})();   // 暦の月ごとの単価の倍率（年平均＝1）
+  // 単価の倍率：統計（香川の宿泊者数×β）の倍率 SST、実績・予約と混ぜた倍率 SIX（load で作る）。sIdx＝年平均1にそろえた倍率
+  const SST=(()=>{const v=BP_CFG.season,bm=BP_CFG.base.map(x=>+x.slice(5)),b0=bm.reduce((t,m)=>t+v[m],0)/bm.length,P={};for(let m=1;m<=12;m++)P[m]=1+BP_CFG.seasonBeta*(v[m]/b0-1);return P;})();
+  let SIX=null;
+  const sIdx=ym=>{const P=SIX?SIX.p:SST, mu=Object.values(P).reduce((a,b)=>a+b,0)/12;return P[+ym.slice(5)]/mu;};
   const clsSort=(a,b)=>{const x=a.split("|")[1],y=b.split("|")[1];if(x===y)return 0;if(x==="AA")return -1;if(y==="AA")return 1;return x<y?-1:1;};
   const clsLb=k=>k.split("|")[1]+"クラス";
   // 予約のブランド別の売上（chan＝予約のブランド|経路）：OTA手数料の率にだけ使う
@@ -85,6 +92,12 @@ window.BP=(function(){
       br.BT.fee=(+fb.b||0)*FEE.BT;br.HDM.fee=(+fb.h||0)*FEE.HDM;
       A[m]={mt,R:R[m],vb:vehBrand(P.V,m),c,br,bs:brandSales(mt),other:(R[m].o["売上高"]||0)-br.BT.sales-br.HDM.sales};});
     // クラスの初期値（11・12月の実績）
+    // 単価の倍率を実績・予約に合わせる（11・12月を1とした倍率で）
+    SIX=null;{const bp={};bm.forEach(m=>Object.keys(A[m].c).forEach(k=>{const x=A[m].c[k];const t=(bp[k]=bp[k]||{s:0,r:0});t.s+=x.sales;t.r+=x.rd;}));
+      const p={}, info={};
+      M.forEach(m=>{const cm=+m.slice(5), c=A[m]&&A[m].c||{};let S=0,E=0,R=0;Object.keys(c).forEach(k=>{const b=bp[k];if(!b||!b.r||!c[k].rd)return;S+=c[k].sales;E+=c[k].rd*b.s/b.r;R+=c[k].rd;});
+        const obs=E?S/E:null, w=obs!=null?R/(R+BP_CFG.calK):0;p[cm]=w*(obs||0)+(1-w)*SST[cm];info[cm]={stat:SST[cm],obs,w,rd:R,m};});
+      SIX={p,info};}
     const B={c:{},fee:{}}, keys={};
     bm.forEach(m=>Object.keys(A[m].c).forEach(k=>keys[k]=1));
     Object.keys(keys).sort(clsSort).forEach(k=>{
@@ -232,9 +245,16 @@ window.BP=(function(){
   // 単価のレビュー（月別）（オーナー 2026-12-27「単価のレビューを月別で」）：クラスごと・月ごとの1日単価を 目標 と 実績（先の月は入っている予約）で比べる。
   //   判定：差が ±REV_TH 以内＝目標どおり、それより低い/高い。貸出日数が クラス REV_MIN_C 日・月 REV_MIN_M 日 未満は「件数が少なく判断できない」。画面の計算だけで価格は変えない
   const REV_TH=0.05, REV_MIN_C=10, REV_MIN_M=30;
+  let RVSORT=(()=>{try{return localStorage.getItem("bt_bp_rvsort")||"m";}catch(e){return "m";}})();
   function reviewHtml(brs,ex){
     const ks=Object.keys(D.B.c).filter(k=>brs.some(b=>b[0]===D.B.c[k].br)), cur=D.cur, sg=v=>(v>=0?'+':'−')+num(Math.abs(v));
-    const cards=D.M.map(m=>{
+    // 波の整合（オーナー 2026-12-27「波の整合性を」）：実績・予約の倍率が統計の倍率と ±WAVE_TH 以内なら「合う」。貸出が REV_MIN_M 日未満は「未確認」
+    const WAVE_TH=0.10;
+    const waveOf=I=>!I||I.obs==null||I.rd<REV_MIN_M?'u':Math.abs(I.obs-I.stat)<=WAVE_TH?'ok':I.obs>I.stat?'hi':'lo';
+    const waveTag=I=>{const w=waveOf(I);return w==='u'?'<span class="bp-wv u">波：未確認（貸出 '+(I?I.rd:0)+'日）</span>':w==='ok'?'<span class="bp-wv ok">波：統計と合う（差 '+(I.obs-I.stat>=0?'+':'−')+Math.abs(I.obs-I.stat).toFixed(2)+'）</span>':'<span class="bp-wv ng">波：実績・予約が統計より'+(w==='hi'?'高い':'低い')+'（'+(I.obs-I.stat>=0?'+':'−')+Math.abs(I.obs-I.stat).toFixed(2)+'）</span>';};
+    const inRank={};Object.keys(BP_CFG.season).map(Number).sort((x,y)=>BP_CFG.season[y]-BP_CFG.season[x]).forEach((cm,i)=>inRank[cm]=i+1);
+    const MS=RVSORT==="in"?D.M.slice().sort((x,y)=>BP_CFG.season[+y.slice(5)]-BP_CFG.season[+x.slice(5)]):D.M;
+    const cards=MS.map(m=>{
       const T=m>=BP_CFG.targetFrom?monthRow(m,true):null, a=D.A[m]||{c:{}}, st=m<cur?'実績':m===cur?'途中（実績＋予約）':'入っている予約';
       let tS=0,tR=0,aS=0,aR=0;const rows=[];
       ks.forEach(k=>{const x=a.c[k]||{rd:0,sales:0}, t=T&&T.b[k];if(t){tS+=t.sales;tR+=t.rd;}aS+=x.sales;aR+=x.rd;
@@ -251,13 +271,14 @@ window.BP=(function(){
       const lst=L=>L.map(x=>esc(x.lb)+'（'+sg(ex(x.d))+'円・'+x.rd+'日）').join('、');
       let h='<div class="bp-rv-c '+cl+(m===cur?' now':'')+'"><div class="bp-rv-h"><b>'+m.slice(2,4)+'年'+mlb(m)+'</b><span>'+st+'</span></div>'
         +'<div class="bp-rv-n">目標 <b>'+(tp?num(ex(tp)):'—')+'</b>　'+(m<cur?'実績':'実績・予約')+' <b>'+(ap!=null?num(ex(ap)):'—')+'</b>（'+aR+'日）</div>'
+        +'<div class="bp-rv-i">'+(()=>{const cm=+m.slice(5), I=SIX&&SIX.info[cm];return '香川の宿泊者数 <b>'+(BP_CFG.season[cm]/10000).toFixed(1)+'万人</b>（'+(inRank[cm])+'位）・単価の倍率 <b>×'+(SIX?SIX.p[cm]:SST[cm]).toFixed(2)+'</b><br><small>統計 ×'+SST[cm].toFixed(2)+(I&&I.obs!=null?'、実績・予約 ×'+I.obs.toFixed(2)+'（'+I.rd+'日）を '+Math.round(I.w*100)+'% 反映':'、実績・予約なし＝統計のまま')+'</small><br>'+waveTag(I)+'';})()+'</div>'
         +'<div class="bp-rv-e">'+ev+'</div>'
         +(cl!=='n'&&lo.length?'<div class="bp-rv-l">低い：'+lst(lo)+'</div>':'')
         +(cl!=='n'&&hi.length?'<div class="bp-rv-g">高い：'+lst(hi)+'</div>':'');
       h+='<details><summary>クラス別</summary><table class="bp-rv-t"><tr><th>クラス</th><th>目標</th><th>'+(m<cur?'実績':'実績・予約')+'</th><th>差</th></tr>'
         +rows.filter(x=>x.tp!=null||x.rd).map(x=>'<tr><td>'+esc(x.lb)+'</td><td>'+(x.tp!=null?num(ex(x.tp)):'—')+'</td><td>'+(x.ap!=null?num(ex(x.ap)):'—')+'<small>'+x.rd+'日</small></td><td class="'+(x.r==null||x.few?'':x.r<-REV_TH?'neg':x.r>REV_TH?'pos':'')+'">'+(x.r==null?'':x.few?'<small>少</small>':Math.round(x.r*100)+'%')+'</td></tr>').join('')+'</table></details></div>';
       return h;});
-    return '<details class="bp-rv" open><summary><b>単価のレビュー（月別）</b></summary><div class="bp-rv-note">1日単価（'+(TAXV==="inc"?'税込':'税抜')+'）＝売上÷貸出日数。目標＝クラスの1日単価×単価の山谷。終わった月は実績、今月と先の月は入っている予約で比べます。差が±'+Math.round(REV_TH*100)+'%を超えたら「低い／高い」。貸出がクラスで'+REV_MIN_C+'日未満・月で'+REV_MIN_M+'日未満は「件数が少なく判断できない」。低い・高いクラスは差×日数の大きい順に3つまで。売上は返却月・貸出日数はその月の日数で数えるので（店舗KPIと同じ）、月をまたぐ予約がある月は単価が上下に振れます。画面の計算だけで、実際の価格は変えません。</div><div class="bp-rv-w">'+cards.join('')+'</div></details>';
+    return '<details class="bp-rv" open><summary><b>単価のレビュー（月別）</b></summary><div class="bp-rv-note">1日単価（'+(TAXV==="inc"?'税込':'税抜')+'）＝売上÷貸出日数。目標＝クラスの1日単価×単価の山谷。終わった月は実績、今月と先の月は入っている予約で比べます。差が±'+Math.round(REV_TH*100)+'%を超えたら「低い／高い」。貸出がクラスで'+REV_MIN_C+'日未満・月で'+REV_MIN_M+'日未満は「件数が少なく判断できない」。低い・高いクラスは差×日数の大きい順に3つまで。売上は返却月・貸出日数はその月の日数で数えるので（店舗KPIと同じ）、月をまたぐ予約がある月は単価が上下に振れます。単価の倍率＝香川の宿泊者数（観光庁）から出した倍率に、実績・予約の倍率を 貸出日数÷（日数＋'+BP_CFG.calK+'）の重みで混ぜた値（11・12月＝1）。予約が少ない月はほぼ統計のままです。画面の計算だけで、実際の価格は変えません。</div>'+(()=>{const g={ok:[],hi:[],lo:[],u:[]};D.M.forEach(m=>{const cm=+m.slice(5);g[waveOf(SIX&&SIX.info[cm])].push(mlb(m));});return '<div class="bp-wv-s"><b>波の整合（香川の統計 と 高松の実績・予約）</b><br>合う：'+(g.ok.join('・')||'なし')+'<br>実績・予約が高い：'+(g.hi.join('・')||'なし')+'　低い：'+(g.lo.join('・')||'なし')+'<br>未確認（貸出'+REV_MIN_M+'日未満）：'+(g.u.join('・')||'なし')+'<br><small>判定：実績・予約の倍率と統計の倍率の差が ±'+WAVE_TH.toFixed(2)+' 以内＝合う。ずれた月は、上の重みの分だけ実績・予約に寄せて計画の単価に入れています。</small></div>';})()+'<div class="bp-seg" id="bpRvSort"><button data-s="m" class="'+(RVSORT==="m"?'on':'')+'">月の順</button><button data-s="in" class="'+(RVSORT==="in"?'on':'')+'">香川の流入が多い順</button></div><div class="bp-rv-w">'+cards.join('')+'</div></details>';
   }
   let COLS=(()=>{try{return localStorage.getItem("bt_bp_cols")||"3";}catch(e){return "3";}})();
   function render(){
@@ -365,6 +386,7 @@ window.BP=(function(){
       +'<br>出所：実績はPLタブ・店舗KPIと同じ（bt_mtg_h2 '+esc(D.P.gen||'')+'・bt_ota_brand_split・bt_accounting・bt_vehicles×bt_vehicle_monthly_kpi・bt_pl_manual）。</div>';
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
+    body.querySelectorAll("#bpRvSort button").forEach(b=>b.onclick=()=>{RVSORT=b.dataset.s;try{localStorage.setItem("bt_bp_rvsort",RVSORT);}catch(e){}render();});
     body.querySelectorAll("#bpCols button").forEach(b=>b.onclick=()=>{COLS=b.dataset.c;try{localStorage.setItem("bt_bp_cols",COLS);}catch(e){}render();});
     body.querySelectorAll(".bp-i").forEach(el=>el.onchange=()=>setIn(el.dataset.k,el.dataset.f,el.value));
     $("bpReset").onclick=()=>{IN={};persist();};
