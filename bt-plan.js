@@ -447,7 +447,8 @@ window.BP=(function(){
     const curRpb=(o,k)=>k==='ALL'?(o.ct?(o.pl.inc['売上高']||0)/o.ct:0):(o.b[k]&&o.b[k].c?o.b[k].sales/o.b[k].c:0);
     const pyTxt=k=>o=>{const y=pyOf(o,k);if(!y)return '–';return num(ex(y.v))+'<small>（'+y.c+'件'+(F().addYm(o.m,-12)>=cur?'・途中':'')+'）</small>';};
     const yoyTxt=k=>o=>{const y=pyOf(o,k), v=curRpb(o,k);if(!y||!v)return '–';const r=v/y.v;return '<span class="'+(r<1?'neg':'')+'">'+pct(r)+'</span>';};
-    const pyRows=()=>{R.push(['前年の予約単価（件数）',pyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,pyTxt(k),'txt','s']));R.push(['昨対（予約単価）',yoyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,yoyTxt(k),'txt','s']));};
+    // 事業計画は昨対だけ（オーナー 2026-12-27「計画にここ不要 昨対だけ」）、内訳サマリは前年の予約単価も
+    const pyRows=()=>{if(sumOnly){R.push(['前年の予約単価（件数）',pyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,pyTxt(k),'txt','s']));}R.push(['昨対（予約単価）',yoyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,yoyTxt(k),'txt','s']));};
     const basis=o=>o.m<cur?'実績':o.land?'<b class="bp-tag l">着地見込み</b>':(o.upD||o.upJ)?'<b class="bp-tag u">単価↑'+(o.upJ?'見立て':'データ')+'</b>':(o.prUp||o.occUp)?'<b class="bp-tag f">下限↑'+(o.occUp?'稼働':'')+(o.prUp?'単価':'')+'</b>':'観光の波';
     // 根拠（mix のみ。オーナー 同日「事業計画のエビデンスとして」「単価 稼働率 台数」）：目標の売上＝台数×日数×貸出できる割合×稼働率×1日単価×月の倍率
     const ev=k=>{const c=D.B.c[k];if(!c)return {};const x=IN[k]||{}, bm=BP_CFG.base.map(mlb).join('・'), p=par(k);
