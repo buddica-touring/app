@@ -66,7 +66,7 @@ window.BP=(function(){
   // all=true＝配車表の車を全部稼働として数える（事業計画の目標用、オーナー 2026-12-27「未稼働も入れて、配車表の車が稼働している前提で」）
   function vehBrand(V,ym,all){
     const f=F(), s={BT:{lease:0,ins:0},HDM:{lease:0,ins:0}}, k0=Object.keys(V.K).sort()[0];
-    f.fleetOf(V,ym).forEach(v=>{const b=brOf(v), a=all||actOf(V,ym,v);
+    f.fleetOf(V,ym).forEach(v=>{const b=brOf(v), a=all||f.isAct(V,ym,v.code);   // PL（vehCost）と同じ isAct。前は actOf（前の月の未稼働を引き継ぐ）で、PLと食い違うと目標の保険料を二重に数えていた（2026-12-27 P0000055665 の月12,000円）
       if(!k0||ym<k0)return;
       const fa=a?null:f.firstAct(V,v.code), got=a||(fa&&fa<=ym);if(got)s[b].lease+=f.leaseAt(v,ym);
       const ins=f.costParts(v).ins;if(b==="HDM"){if(all||f.insOn(v,ym,got))s[b].ins+=ins;}else if(a)s[b].ins+=ins;});   // 目標（all）は保険期間が切れた後も同じ額で続ける前提（更新後の額は未確認）
