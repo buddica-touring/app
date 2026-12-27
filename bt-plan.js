@@ -40,6 +40,9 @@ window.BP=(function(){
     excludeCodes:["ポルシqs4p"],
     // 2027年に増やす車（オーナー 2026-12-27 通話「Cクラスを2027年度にあと4台追加」「50台にして」）。from＝増える月（オーナー同日「4台は4月から」）。lease＝1台の月額（税別、null ならクラスの平均）、ins＝保険料の月額（null ならクラスの平均）
     addCars:[{k:"HDM|C",n:3,from:"2027-04",tentative:false,lease:null,ins:11342},{k:"BT|C",n:1,from:"2027-04",tentative:false,lease:null,ins:11342}],   // 内訳（オーナー 同日「5台ずつにしよ」）＝Cは4月から BUDDICA 5台・HANDYMAN 5台   // ins＝Cクラスで保険の記録がある4台（BT 14,574×2・HDM 7,790・8,430）の平均（オーナー 同日「保険はもう一応平均で入れといて」）
+    // 計画のパターン（オーナー 2026-12-27「4台追加パターンと8台追加パーターンの2タブにしましょう」）：s4＝今の計画（addCars）、s8＝4月からCクラスをさらに4台（今の追加4台と同じ条件＝HDM3・BT1を仮置き）。
+    //   s8 も単価の調整（rpbSet・rpbUp・occBoost）と「46台の時の売上にそろえ」の月ごとの割合は s4 と同じものを使う（台数が増えた分だけ売上・費用が増える比較用）
+    scenarios:{s4:{label:"4台追加"},s8:{label:"8台追加（仮置き）",extra:[{k:"HDM|C",n:3,from:"2027-04",tentative:true,lease:null,ins:11342},{k:"BT|C",n:1,from:"2027-04",tentative:true,lease:null,ins:11342}]}},
     // 見立て分の上乗せを何割使うか（オーナー 同日「売上は今のままでいい」「厳しくない、達成見込みが見込まれやすい計画に」）：4台を足しても年間の売上を46台の時と同じに保つ割合
     //   →4台足すと見立て分を0にしても年間の売上は46台の時（約7,490万）を上回るので、見立て分は使わない（0）。8〜11月はデータ分（×1.022）だけ
     upJScale:0,
@@ -229,8 +232,13 @@ window.BP=(function(){
   const add=(t,x)=>{["n","rd","ad","sales","c"].forEach(f=>t[f]=(t[f]||0)+(x[f]||0));return t;};
 
   // 1か月分。plan=true＝目標（クラスごとに 台数×日数×稼働率×1日単価×山谷）、false＝実績
+  // 計画のパターン（s4／s8）。addCars を切り替える。46台売上にそろえる割合（capPlan）はいつも s4 で出す
+  const ADD_BASE=BP_CFG.addCars.slice();let SCN="s4";
+  function setScn(k){SCN=BP_CFG.scenarios[k]?k:"s4";BP_CFG.addCars=SCN==="s8"?ADD_BASE.concat(BP_CFG.scenarios.s8.extra||[]):ADD_BASE.slice();}
   let CAP=null, CAPK="", CAPOFF=false;
   function capPlan(){
+    const AC=BP_CFG.addCars;BP_CFG.addCars=ADD_BASE;try{return capPlan0();}finally{BP_CFG.addCars=AC;}}
+  function capPlan0(){
     const k=JSON.stringify([IN,BP_CFG.addCars,BP_CFG.salesCap,BP_CFG.capOrder,BP_CFG.upJScale,LAND&&Object.keys(LAND)]);if(CAP&&CAPK===k)return CAP;
     CAP={g:{},cut:{},left:0};CAPK=k;if(!BP_CFG.salesCap||!D)return CAP;
     CAPOFF=true;let S=0;const R={};try{D.M.forEach(m=>{const o=monthRow(m,m>=D.cur);S+=o.pl.inc["売上高"]||0;if(m>=D.cur&&!o.land&&o._SC)R[m]={SC:o._SC,room:Math.max(0,o._SC-(D.B.floor.rpb?D.B.floor.rpb*o._ct-D.B.other:0))};});}finally{CAPOFF=false;}
@@ -504,12 +512,13 @@ window.BP=(function(){
     const S=P.reduce((t,o)=>t+(o.pl[tv]["売上高"]||0),0), C=P.reduce((t,o)=>t+(o.pl[tv]["支出合計"]||0),0), PF=S-C, mg=S?PF/S:0;
     const bs=k=>P.reduce((t,o)=>t+(o.b[k]?ex(o.b[k].sales):0),0), ot=P.reduce((t,o)=>t+ex(o.other||0),0), n=k=>P[P.length-1].b[k]?P[P.length-1].b[k].n:0;
     const seg=(id,a,cur,attr)=>'<span class="bp-seg" id="'+id+'">'+a.map(([k,l])=>'<button '+attr+'="'+k+'" class="'+(cur===k?'on':'')+'">'+l+'</button>').join('')+'</span>';
-    return '<div class="bp-top">'+seg('bpTax',[["inc","税込"],["ex","税抜"]],tv,'data-t')+seg('bpView',[["all","全体"]].concat(BR.map(([k,lb])=>[k,lb])),VIEW,'data-v')+(extra||'')+'<button class="btn" id="bpReload" title="最新に更新">🔄</button>'
+    return '<div class="bp-top">'+(RO?'':seg('bpScn',Object.keys(BP_CFG.scenarios).map(k=>[k,BP_CFG.scenarios[k].label]),SCN,'data-n'))+seg('bpTax',[["inc","税込"],["ex","税抜"]],tv,'data-t')+seg('bpView',[["all","全体"]].concat(BR.map(([k,lb])=>[k,lb])),VIEW,'data-v')+(extra||'')+'<button class="btn" id="bpReload" title="最新に更新">🔄</button>'
       +'<span class="bp-line">'+mlb(D.M[0])+'〜'+mlb(D.M[D.M.length-1])+'・'+(tv==="inc"?'税込':'税抜')+'　営業利益 <b class="'+(PF<0?'neg':'')+'">'+num(PF)+'</b>（<b class="'+(mg<BP_CFG.marginTarget?'neg':'')+'">'+pct(mg)+'</b>・目標'+(BP_CFG.marginTarget*100)+'%）'
       +'　売上 <b>'+num(S)+'</b>＝BUDDICA '+num(bs('BT'))+'（'+n('BT')+'台）＋HANDYMAN '+num(bs('HDM'))+'（'+n('HDM')+'台）＋未配車など '+num(ot)+'　費用 <b>'+num(C)+'</b></span></div>';
   }
   function bindTop(body){
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
+    body.querySelectorAll("#bpScn button").forEach(b=>b.onclick=()=>{setScn(b.dataset.n);render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
     const r=$("bpReload");if(r)r.onclick=()=>show();
   }
@@ -616,6 +625,7 @@ window.BP=(function(){
       +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。全体の予約単価＝売上高÷予約件数（サマリと同じ。未配車の予約・予約外売上も含む）、ブランド別はクラスに入った予約だけ。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.dpbBase.map(mlb).join('・')+'の実績・予約）。計画の出どころ：着地見込み＝サマリの着地見込みを売上に（予約単価は入っている予約の単価）、下限↑＝稼働率が12月の実績'+pct((D.B.floor||{}).occ||0)+'・予約単価が'+num(BP_CFG.rpbFloor)+'円を下回るので引き上げ、予約単価○○＝予約単価の目安（6・7・11・12月 27,500円、8月36,000円・9月29,000円・10月28,500円＝那覇の2026年の予約単価 8月36,345円・9月23,103円・10月22,675円、11・12月比 約1.75倍・1.1倍・1.1倍を参考に、8月は高松の前年実績34,424円寄り）。さらに3〜12月は'+(BP_CFG.rpbUp>1?'予約単価を×'+BP_CFG.rpbUp+'（利益率15%に届くよう、件数はそのまま）':'')+'）、観光の波＝台数×稼働率×1日単価×月の波。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。前年度実績＝前年同月の実績（8〜12月だけ、12月は途中＝予約込み）。稼働率の前年は稼働車だけ、計画は'+(P[0]&&P[0].b.ALL?P[0].b.ALL.n:'')+'台すべて（未稼働込み、'+BP_CFG.excludeCodes.length+'台は稼働に入れない）が分母なので、計画の稼働率は低めに出ます。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
+    body.querySelectorAll("#bpScn button").forEach(b=>b.onclick=()=>{setScn(b.dataset.n);render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
     $("bpReload").onclick=()=>show();
   }
@@ -723,6 +733,7 @@ window.BP=(function(){
       +'<br>出所：実績はPLタブ・店舗KPIと同じ（bt_mtg_h2 '+esc(D.P.gen||'')+'・bt_ota_brand_split・bt_accounting・bt_vehicles×bt_vehicle_monthly_kpi・bt_pl_manual）。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
+    body.querySelectorAll("#bpScn button").forEach(b=>b.onclick=()=>{setScn(b.dataset.n);render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
     body.querySelectorAll("#bpRvSort button").forEach(b=>b.onclick=()=>{RVSORT=b.dataset.s;try{localStorage.setItem("bt_bp_rvsort",RVSORT);}catch(e){}render();});
     body.querySelectorAll("#bpCols button").forEach(b=>b.onclick=()=>{COLS=b.dataset.c;try{localStorage.setItem("bt_bp_cols",COLS);}catch(e){}render();});
@@ -760,5 +771,5 @@ window.BP=(function(){
     if(!keep||!RAW)body.innerHTML='<div class="fn-empty">読み込み中…</div>';
     try{D=await load(keep?RAW:null);RAW=D.P;render();}catch(e){console.error(e);body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
-  return {show,CFG:BP_CFG,_load:load,_render:render,_set:d=>{D=d;},_in:()=>IN,_row:(m,p)=>monthRow(m,p),_D:()=>D,_land:x=>{LAND=x;}};
+  return {show,CFG:BP_CFG,_load:load,_render:render,_scn:setScn,_set:d=>{D=d;},_in:()=>IN,_row:(m,p)=>monthRow(m,p),_D:()=>D,_land:x=>{LAND=x;}};
 })();
