@@ -9,7 +9,7 @@
 //   変えるところは下の BP_CFG の1か所だけ。
 window.BP=(function(){
   const BP_CFG={
-    fyStart:"2026-10",                 // 起算＝2026年10月（オーナー 2026-12-27「起算日は10月からにして」「10月11月は実績」）
+    fyStart:"2027-01",                 // 期間＝2027年1〜12月（オーナー 2026-12-27「1月〜12月にしようか」。前は10月起算「起算日は10月からにして」）
     base:["2026-11","2026-12"],        // 台数・稼働率・単価の初期値を取る月（オーナー 2026-12-27「十一月12月の実績を参考に」）
     targetFrom:"2026-12",              // 目標を計算で置く最初の月。これより前は当時の売上の目標だけ
     pastTarget:{"2026-10":4000000,"2026-11":5000000},   // 店舗KPI画面の T_REV_OCT・T_REV（税込）
@@ -63,7 +63,7 @@ window.BP=(function(){
     f.fleetOf(V,ym).forEach(v=>{const b=brOf(v), a=all||actOf(V,ym,v);
       if(!k0||ym<k0)return;
       const fa=a?null:f.firstAct(V,v.code), got=a||(fa&&fa<=ym);if(got)s[b].lease+=f.leaseAt(v,ym);
-      const ins=f.costParts(v).ins;if(b==="HDM"){if(f.insOn(v,ym,got))s[b].ins+=ins;}else if(a)s[b].ins+=ins;});
+      const ins=f.costParts(v).ins;if(b==="HDM"){if(all||f.insOn(v,ym,got))s[b].ins+=ins;}else if(a)s[b].ins+=ins;});   // 目標（all）は保険期間が切れた後も同じ額で続ける前提（更新後の額は未確認）
     return s;
   }
   const FEE={BT:0.16,HDM:0.18};   // OTA手数料率（PLと同じ）
@@ -276,9 +276,9 @@ window.BP=(function(){
     const I=marginInfo(), R0=I.R0, pc=v=>(v*100).toFixed(1)+'%', n=I.am.length, a0=I.am[0], a1=I.am[n-1];
     const per=a0?mlb(a0)+'〜'+mlb(a1)+'（'+n+'か月）':'';
     let h='<div class="bp-mg"><div class="bp-mg-h"><b>営業利益率の目標 '+pc(R0)+'</b>　<small>（オーナー 2026-12-27「利益を売上の15%に」「営業利益として残ればいい」。法人税は見ない）</small></div>'
-      +'<div class="bp-mg-s">今の計画の期（'+mlb(D.M[0])+'〜'+mlb(D.M[D.M.length-1])+'、'+D.M.filter(m=>m<BP_CFG.targetFrom).map(mlb).join('・')+'は実績）：売上 '+num(I.S)+'円・営業利益 '+num(I.P)+'円＝<b class="'+(I.mg<R0?'neg':'pos')+'">'+pc(I.mg)+'</b>'
+      +'<div class="bp-mg-s">今の計画の期（'+mlb(D.M[0])+'〜'+mlb(D.M[D.M.length-1])+(D.M.some(m=>m<BP_CFG.targetFrom)?'、'+D.M.filter(m=>m<BP_CFG.targetFrom).map(mlb).join('・')+'は実績':'')+'）：売上 '+num(I.S)+'円・営業利益 '+num(I.P)+'円＝<b class="'+(I.mg<R0?'neg':'pos')+'">'+pc(I.mg)+'</b>'
       +(I.need>0?'　→ '+pc(R0)+'まで <b class="neg">あと '+num(I.need)+'円</b>':'　→ 届いています')
-      +'<br><small>参考：目標の月（'+mlb(BP_CFG.targetFrom)+'〜）だけなら '+pc(I.tmg)+'（売上 '+num(I.tS)+'・営業利益 '+num(I.tP)+'）。10・11月の赤字の分を残りの月で取り返す計算です。</small></div>';
+      +(!D.M.some(m=>m<BP_CFG.targetFrom)?'':'<br><small>参考：目標の月（'+mlb(BP_CFG.targetFrom)+'〜）だけなら '+pc(I.tmg)+'（売上 '+num(I.tS)+'・営業利益 '+num(I.tP)+'）。実績の月の赤字の分を残りの月で取り返す計算です。</small>')+'</div>';
     if(I.need>0&&n){
       const xp=(I.x*100).toFixed(1), half=I.x/2, cutM=Math.round(I.need/n), cutH=Math.round(I.need/2/n);
       h+='<div class="bp-mg-h">届かせる案（'+per+'で埋める。税込・入力値は変えていません）</div><div class="fn-tw"><table class="fn-t bp-pp"><thead><tr><th>案</th><th>やること</th><th>中身</th></tr></thead><tbody>'
@@ -301,7 +301,7 @@ window.BP=(function(){
     {const MT=D.B.MT||{};let sN=0,tN=0;Object.keys(MT).forEach(m=>Object.keys(MT[m]).forEach(k=>{sN+=MT[m][k].s;tN+=MT[m][k].t;}));
       const sc=k=>BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost;let sY=0;Object.keys(MT).forEach(m=>Object.keys(MT[m]).forEach(k=>{sY+=MT[m][k].s*sc(k);}));
       const by=Object.keys(MT).sort().map(m=>{let s=0,t=0;Object.values(MT[m]).forEach(x=>{s+=x.s;t+=x.t;});return mlb(m)+(s?' 車検'+s:'')+(t?' 点検'+t:'');}).join('・');
-      h+='<div class="bp-mg-n">車検・半年点検を支出に入れています（仮置き・税込：車検1回 '+BP_CFG.shakenSmall.cls.join('・')+'クラス（軽・コンパクト・コンパクトSUV）'+num(BP_CFG.shakenSmall.cost)+'円、ほかのクラス '+num(BP_CFG.shakenCost)+'円、半年点検1回 '+num(BP_CFG.tenkenCost)+'円）：'+mlb(BP_CFG.targetFrom)+'〜 車検 '+sN+'台・点検 '+tN+'回＝'+num(sY+tN*BP_CFG.tenkenCost)+'円（'+by+'）。時期は車両マスターの車検満了日・点検期日から、車ごとに発生する月に入れています。半年点検は1台年2回が基本で、車検の月はその車の点検を入れません（12か月点検は車検で一緒に行う前提）。'
+      h+='<div class="bp-mg-n">車検・半年点検を支出に入れています（仮置き・税込：車検1回 '+BP_CFG.shakenSmall.cls.join('・')+'クラス（軽・コンパクト・コンパクトSUV）'+num(BP_CFG.shakenSmall.cost)+'円、ほかのクラス '+num(BP_CFG.shakenCost)+'円、半年点検1回 '+num(BP_CFG.tenkenCost)+'円）：'+mlb(D.M[0]>BP_CFG.targetFrom?D.M[0]:BP_CFG.targetFrom)+'〜 車検 '+sN+'台・点検 '+tN+'回＝'+num(sY+tN*BP_CFG.tenkenCost)+'円（'+by+'）。時期は車両マスターの車検満了日・点検期日から、車ごとに発生する月に入れています。半年点検は1台年2回が基本で、車検の月はその車の点検を入れません（12か月点検は車検で一緒に行う前提）。'
         +'<details><summary>車ごとの予定（月別）</summary>'+Object.keys(D.B.MTc).sort().map(m=>'<div><b>'+mlb(m)+'</b>：'+D.B.MTc[m].map(x=>esc(x.code)+'（'+(x.k.split("|")[0]==="HDM"?"HDM ":"BT ")+esc(x.k.split("|")[1])+'・'+(x.s?'車検 '+num(sc(x.k)):'点検 '+num(BP_CFG.tenkenCost))+'）').join('、')+'</div>').join('')+'</details>'
         +(D.B.MTover.length?'満了日が過ぎている車（'+esc(D.B.MTover.join('・'))+'）は来月に車検。':'')+(D.B.MTna.length?'日付の記録がない車（'+esc(D.B.MTna.join('・'))+'）は入っていません（未確認）。':'')+'</div>';}
     h+='<div class="bp-mg-n">注：台数を増やした車の多くは保険料の記録がなく、保険料がほぼ0円で入っています（未確認）。実際の保険料の分だけ営業利益は少なくなります。</div></div>';
@@ -422,7 +422,7 @@ window.BP=(function(){
         +BR.map(([k,lb])=>kv(lb,num(sum(bv(k,x=>ex(x.sales))))+'<small>（'+num(P[P.length-1].b[k].n)+'台）</small>')).join('')+'</div>'
       +'<div class="bp-seg bp-vw" id="bpView"><button data-v="all" class="'+(VIEW==="all"?'on':'')+'">全体</button>'+BR.map(([k,lb])=>'<button data-v="'+k+'" class="'+(VIEW===k?'on':'')+'">'+lb+'</button>').join('')+'</div>'
       +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl">'+h+'</table></div>'
-      +'<div class="bp-foot">'+M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(cur)+'〜＝目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
+      +'<div class="bp-foot">'+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
@@ -529,10 +529,10 @@ window.BP=(function(){
       +'<p class="mobile-table-help">表を横にスワイプすると、月別と合計を確認できます。</p>'
       +'<div class="fn-tw bp-tw"><table class="fn-t fn-m bp-t'+(show3?' bp-3':'')+'">'+h+'</table></div>'
       +'<div class="fn-note"><b>目標・実績・差異</b>：差異＝実績−目標（稼働率はポイント）。緑＝目標より良い、赤＝目標より悪い（支出は少ない方が良い）。実績は今月まで（今月は今日までの実績＋入っている予約で、途中の数字）。合計の差異は、目標と実績の両方がある月どうしで比べています。'
-      +'<br><b>売上の目標</b>：'+mlb(BP_CFG.targetFrom)+'以降は、ブランド×クラスごとに 台数 × 日数 × 稼働率 × 1日単価（×月の山谷）の合計（上の表で変えられます。初期値＝'+bm+'の実績）。10月・11月は当時の売上の目標（店舗KPI画面：10月 '+num(BP_CFG.pastTarget["2026-10"])+'円・11月 '+num(BP_CFG.pastTarget["2026-11"])+'円、税込）だけで、ほかの行は空欄です。'
+      +'<br><b>売上の目標</b>：'+mlb(BP_CFG.targetFrom)+'以降は、ブランド×クラスごとに 台数 × 日数 × 稼働率 × 1日単価（×月の山谷）の合計（上の表で変えられます。初期値＝'+bm+'の実績）。'+(M.some(m=>m<BP_CFG.targetFrom)?'10月・11月は当時の売上の目標（店舗KPI画面：10月 '+num(BP_CFG.pastTarget["2026-10"])+'円・11月 '+num(BP_CFG.pastTarget["2026-11"])+'円、税込）だけで、ほかの行は空欄です。':'')
       +'<br>・クラスは車のブランド×クラス（店舗KPIのクラス別と同じ）。未配車の予約・予約外売上・売上枠はクラスに分けられないので、'+bm+'の平均（月 '+num(B.other)+'円）を全体にだけ足しています。'
       +'<br>・支出＝支出タブと同じ科目・並び（支出合計はPLの支出合計と同じ）。目標は支出タブの'+mlb(BP_CFG.fixedFrom)+'の額で毎月固定。売上で自動に変わる支払手数料（OTA手数料）だけ売上に連動（'+mlb(BP_CFG.fixedFrom)+'の 支払手数料÷売上＝'+pct(D.feeRate||0)+'）。リース料・保険料は車両リストの月ごとの額（PLと同じ）に、台数を変えた分だけ 差の台数×クラスの1台平均 を足し引き。'+esc(BP_CFG.fixedSkip.join('・'))+'は'+mlb(BP_CFG.fixedFrom)+'だけの支出なので入れていません。'
-      +'<br>・12月は途中なので、12月が締まるまでは初期値（11・12月の実績）も少し動きます。'
+      +'<br>・2026年12月は途中なので、12月が締まるまでは初期値（11・12月の実績）も少し動きます。'
       +'<br>出所：実績はPLタブ・店舗KPIと同じ（bt_mtg_h2 '+esc(D.P.gen||'')+'・bt_ota_brand_split・bt_accounting・bt_vehicles×bt_vehicle_monthly_kpi・bt_pl_manual）。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
