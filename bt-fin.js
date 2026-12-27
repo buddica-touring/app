@@ -1357,6 +1357,8 @@ window.FIN=(function(){
   }
   const taxFree=a=>TAX_FREE.has(String(a||"").split("/")[0]);   // 消費税のかからない科目（数値計画シミュレーションも同じ扱い）
   // 事業計画タブ（bt-plan.js、オーナー指示 2026-12-27）が PL と同じ計算を使うための入口（数字を別に計算しない）
-  const _bp={loadPL,plMonth,fleetOf,isAct,firstAct,leaseAt,costParts,isHDM,insOn,PL,plCostGroup,ymNow,addYm,esc,num};
+  // spSplit＝支出タブと同じ分け方（会計タブ／車両リスト・OTAなど／業務委託費／PLの手入力）でその月の支出を返す（spModel をそのまま使う。会計の明細行は渡さない＝金額は PL の数字から）
+  const spSplit=(D,ym)=>{const keep=SP_PL;SP_PL=D;try{return spModel([],ym);}finally{SP_PL=keep;}};
+  const _bp={loadPL,plMonth,fleetOf,isAct,firstAct,leaseAt,costParts,isHDM,insOn,PL,plCostGroup,ymNow,addYm,esc,num,spSplit,SP_GRP,spKeys,itkT,itkLbl,isItk,ITK_T,ITK_CO,TAX_FREE,MAN_EX};
   return {_bp,taxFree,showPLS,showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
 })();

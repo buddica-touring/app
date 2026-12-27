@@ -76,8 +76,6 @@ window.BP=(function(){
     if(ai.price!=null&&ai.price!=="")B.b.AA.priceFlat=Math.max(0,+ai.price)/B.b.AA.sw;
     BR.forEach(([k])=>{const x=A[BP_CFG.fixedFrom]&&A[BP_CFG.fixedFrom].b[k];if(x)B.b[k].fee=x.sales?x.fee/x.sales:0;});   // ブランドのOTA手数料の率も支出の基準の月で
     B.other=bm.reduce((s,m)=>s+A[m].other,0)/bm.length;
-    B.salesInc=bm.reduce((s,m)=>s+(R[m].inc["売上高"]||0),0); B.salesEx=bm.reduce((s,m)=>s+(R[m].ex["売上高"]||0),0);
-    B.row={}; F().PL.forEach(([a])=>{B.row[a]={inc:bm.reduce((s,m)=>s+(R[m].inc[a]||0),0),ex:bm.reduce((s,m)=>s+(R[m].ex[a]||0),0)};});
     const fx=R[BP_CFG.fixedFrom]||F().plMonth(P,BP_CFG.fixedFrom); const feeRate=fx.inc["売上高"]?(fx.inc["支払手数料"]||0)/fx.inc["売上高"]:0;
     return {P,M,cur,R,A,B,feeRate};
   }
@@ -98,22 +96,27 @@ window.BP=(function(){
     BR.forEach(([k])=>{o.b[k].fee=!plan?a.b[k].fee:o.b[k].sales*B.b[k].fee;o.b[k].lease=a.vb[k].lease;o.b[k].ins=a.vb[k].ins;});
     o.b.ALL=["AA","BTX","HDM"].reduce((t,k)=>({n:t.n+o.b[k].n,rd:t.rd+o.b[k].rd,ad:t.ad+o.b[k].ad,sales:t.sales+o.b[k].sales}),{n:0,rd:0,ad:0,sales:0});
     o.b.ALL.occ=o.b.ALL.ad?o.b.ALL.rd/o.b.ALL.ad:0;o.b.ALL.price=o.b.ALL.rd?o.b.ALL.sales/o.b.ALL.rd:0;
-    if(!plan){o.other=a.other;o.pl.inc=Object.assign({},r.inc);o.pl.ex=Object.assign({},r.ex);}
+    if(!plan){o.other=a.other;o.pl.inc=Object.assign({},r.inc);o.pl.ex=Object.assign({},r.ex);const S=F().spSplit(D.P,m);o.sp={G:S.G,T:S.T};}
     else{
       o.other=B.other; const sInc=o.b.BT.sales+o.b.HDM.sales+o.other, sEx=sInc/TX;
       o.pl.inc["売上高"]=sInc;o.pl.ex["売上高"]=sEx;
-      const fx=D.A[BP_CFG.fixedFrom]?D.A[BP_CFG.fixedFrom].R:F().plMonth(D.P,BP_CFG.fixedFrom), fs={inc:fx.inc["売上高"]||0,ex:fx.ex["売上高"]||0};
-      F().PL.forEach(([ac,k])=>{if(k==="calc"||ac==="売上高"||k==="adop")return;
-        let vi,ve;
-        if(k==="veh"){vi=r.inc[ac]||0;ve=r.ex[ac]||0;}   // リース料・保険料＝車両リスト（PLと同じ・月ごとのリース額）
-        else if(ac==="支払手数料"){vi=fs.inc?sInc*(fx.inc[ac]||0)/fs.inc:0;ve=fs.ex?sEx*(fx.ex[ac]||0)/fs.ex:0;}   // 売上に連動
-        else if(BP_CFG.fixedOverride[ac]!=null){vi=+BP_CFG.fixedOverride[ac];ve=F().taxFree(ac)?vi:vi/TX;}
-        else if(BP_CFG.fixedSkip.indexOf(ac)>=0){vi=0;ve=0;}
-        else{vi=fx.inc[ac]||0;ve=fx.ex[ac]||0;}   // 固定＝基準の月の支出タブの額
-        o.pl.inc[ac]=vi;o.pl.ex[ac]=ve;});
-      F().PL.forEach(([ac,k])=>{if(k==="adop"){o.pl.inc[ac]=(o.pl.inc["広告宣伝費"]||0)*0.2;o.pl.ex[ac]=o.pl.inc[ac]/TX;}});   // 広告運用＝広告宣伝費×20%（PLと同じ）
-      [o.pl.inc,o.pl.ex].forEach(t=>{t["粗利"]=t["売上高"]-(t["売上原価"]||0);t["販管費合計"]=F().PL.filter(([x,k])=>k!=="calc"&&x!=="売上高"&&x!=="売上原価").reduce((s,[x])=>s+(t[x]||0),0);t["営業利益"]=t["粗利"]-t["販管費合計"];});
+      // 支出＝支出タブと同じ科目・同じ分け方。基準の月（fixedFrom）の支出タブの額で固定、支払手数料だけ売上に連動、車両リストの分は月ごとの車両リスト
+      const S0=D.S0||(D.S0=F().spSplit(D.P,BP_CFG.fixedFrom)), Sm=F().spSplit(D.P,m), fx=S0.P, fs={i:fx.inc["売上高"]||0,e:fx.ex["売上高"]||0};
+      const VEH=new Set(["リース料","保険料","業務委託費（HDM保険料分）"]), G={};
+      const tot0={};Object.keys(S0.G).forEach(g=>Object.keys(S0.G[g]).forEach(ac=>{const t=(tot0[ac]=tot0[ac]||{i:0,e:0});t.i+=S0.G[g][ac].i;t.e+=S0.G[g][ac].e;}));
+      Object.keys(S0.G).forEach(g=>{G[g]={};Object.keys(S0.G[g]).forEach(ac=>{const v=S0.G[g][ac];let i,e;
+        if(ac==="支払手数料"){i=fs.i?v.i*sInc/fs.i:0;e=fs.e?v.e*sEx/fs.e:0;}
+        else if(VEH.has(ac)&&g!=="acct"&&g!=="man"){const w=Sm.G[g]&&Sm.G[g][ac];i=w?w.i:0;e=w?w.e:0;}
+        else if(BP_CFG.fixedSkip.indexOf(ac)>=0){i=0;e=0;}
+        else if(BP_CFG.fixedOverride[ac]!=null){const t=tot0[ac],ov=+BP_CFG.fixedOverride[ac];i=t.i?v.i*ov/t.i:0;e=t.e?v.e*(F().TAX_FREE.has(ac)?ov:ov/TX)/t.e:0;}
+        else{i=v.i;e=v.e;}
+        G[g][ac]={i,e};});});
+      Object.keys(Sm.G).forEach(g=>{if(g==="acct"||g==="man")return;Object.keys(Sm.G[g]).forEach(ac=>{if(VEH.has(ac)&&!(G[g]&&G[g][ac])){(G[g]=G[g]||{})[ac]={i:Sm.G[g][ac].i,e:Sm.G[g][ac].e};}});});   // 基準の月に無かった車両リストの分
+      const T={i:0,e:0};Object.keys(G).forEach(g=>Object.keys(G[g]).forEach(ac=>{T.i+=G[g][ac].i;T.e+=G[g][ac].e;}));
+      o.sp={G,T};
     }
+    o.pl.inc["支出合計"]=o.sp.T.i;o.pl.ex["支出合計"]=o.sp.T.e;
+    o.pl.inc["営業利益"]=(o.pl.inc["売上高"]||0)-o.sp.T.i;o.pl.ex["営業利益"]=(o.pl.ex["売上高"]||0)-o.sp.T.e;
     return o;
   }
   // 目標：targetFrom 以降は計算、それより前は売上の目標だけ（他は空欄）。実績：今月まで（今月は途中）
@@ -144,13 +147,19 @@ window.BP=(function(){
       R.push(['【売上高】',pl("売上高"),{t:'sum'},'tot']);
       SEG.forEach(([k,lb])=>R.push(['└ '+lb,bv(k,x=>ex(x.sales)),{t:'sum'},'sub']));
       R.push(['└ 予約外売上・売上枠（ブランド分けなし）',o=>o&&!o.onlySales?ex(o.other):null,{t:'sum'},'sub']);
-      const all=T.concat(A).filter(o=>o&&!o.onlySales), show=a=>all.some(o=>Math.round(o.pl[tv][a]||0)!==0);
-      if(show("売上原価"))R.push(['売上原価',pl("売上原価"),{t:'sum',c:1},'']);
-      R.push(['【粗利】',pl("粗利"),{t:'sum'},'tot']);
-      F().PL.forEach(([a,k])=>{if(a==="売上高"||a==="売上原価"||k==="calc"||!show(a))return;R.push([esc(a),pl(a),{t:'sum',c:1},'']);
-        if(a==="リース料")BR.forEach(([b,lb])=>R.push(['└ '+lb,bv(b,x=>tv==="inc"?x.lease*TX:x.lease),{t:'sum',c:1},'sub']));});
-      R.push(['【販管費合計】',pl("販管費合計"),{t:'sum',c:1},'tot']);
-      R.push(['【営業利益】',pl("営業利益"),{t:'sum'},'tot pf']);
+      // 支出＝支出タブと同じ科目名・並び（支出合計 → 会計タブ（自動）→ 車両リスト・OTAなど（自動）→ 業務委託費 → PLの手入力。まとまりの中は金額の大きい順）
+      R.push(['【支出合計】',pl("支出合計"),{t:'sum',c:1},'tot']);
+      const sv=(g,ac)=>o=>o&&o.sp?(o.sp.G[g]&&o.sp.G[g][ac]?o.sp.G[g][ac][tv==="inc"?"i":"e"]:0):null;
+      const gs=g=>o=>o&&o.sp?Object.keys(o.sp.G[g]||{}).reduce((t,ac)=>t+o.sp.G[g][ac][tv==="inc"?"i":"e"],0):null;
+      const L=T.concat(A).filter(o=>o&&o.sp);
+      F().SP_GRP.forEach(([g,lb])=>{const ks={};L.forEach(o=>Object.keys(o.sp.G[g]||{}).forEach(ac=>ks[ac]=(ks[ac]||0)+Math.abs(o.sp.G[g][ac].i)));
+        const K=F().spKeys(g,Object.keys(ks).sort((x,y)=>ks[y]-ks[x])).filter(ac=>ks[ac]);if(!K.length)return;
+        R.push([g==="itaku"?'業務委託費（'+esc(F().ITK_CO)+'）':esc(lb),gs(g),{t:'sum',c:1},'bp-g']);
+        if(g==="itaku"){const TT=K.filter(F().itkT);K.filter(ac=>!F().itkT(ac)).forEach(ac=>R.push(['　'+esc(F().itkLbl(ac)),sv(g,ac),{t:'sum',c:1},'']));
+          if(TT.length){R.push(['　'+esc(F().ITK_T),o=>o&&o.sp?TT.reduce((t,ac)=>t+(sv(g,ac)(o)||0),0):null,{t:'sum',c:1},'']);TT.forEach(ac=>R.push(['　└ '+esc(F().itkLbl(ac)),sv(g,ac),{t:'sum',c:1},'sub']));}
+          return;}
+        K.forEach(ac=>R.push(['　'+esc(ac),sv(g,ac),{t:'sum',c:1},'']));});
+      R.push(['【営業利益】（売上−支出合計）',pl("営業利益"),{t:'sum'},'tot pf']);
     }else{
       const k=VIEW;
       ops(k==="BT"?[["BT","BUDDICA",1],["AA","AA（高級車）",0],["BTX","AA以外",0]]:[["HDM","HANDYMAN",1]],'運用・単価');
@@ -195,7 +204,7 @@ window.BP=(function(){
       h+='<tr class="'+(cls||'')+'"><th>'+lb+'</th>'+M.map((m,i)=>cellsFor(def,f,i)).join('')+totCells(def,f)+'<td class="bp-r">'+(def.t==='sum'&&!def.nr&&tSales&&tt!=null?pct(tt/tSales):'')+'</td></tr>';});
     h+='</tbody>';
     // 上のカード：売上と利益の 目標・実績（今月まで）・差異
-    const sf=R.find(r=>r[0]==='【売上高】')[1], pf=R.find(r=>r[0]==='【営業利益】'||r[0]==='【ブランドの直接利益】')[1];
+    const sf=R.find(r=>r[0]==='【売上高】')[1], pf=R.find(r=>r[0].indexOf('【営業利益】')===0||r[0]==='【ブランドの直接利益】')[1];
     const card=(lb,f)=>{const tt=tot({t:'sum'},f,T), ta=tot({t:'sum'},f,A), bb=both(f), tm=tot({t:'sum'},f,T.filter((o,i)=>bb[i])), am=tot({t:'sum'},f,A.filter((o,i)=>bb[i])), d=am!=null&&tm!=null?am-tm:null;
       return '<div class="bp-card"><span>'+lb+'の目標（年間・'+(tv==="inc"?'税込':'税抜')+'）</span><b>'+num(tt||0)+'</b><small>月平均 '+num((tt||0)/12)+'</small><small>実績（今月まで）'+num(ta||0)+'　差異 <em class="'+(d!=null&&d<0?'neg':'pos')+'">'+dfmt({t:'sum'},d)+'</em>（目標のある月どうし）</small></div>';};
     const lbV=VIEW==="all"?"":BR.find(x=>x[0]===VIEW)[1]+" ";
@@ -216,7 +225,7 @@ window.BP=(function(){
       +'<br>・運用台数＝店舗KPIと同じ（配車表の稼働フラグが立っている車、送迎車を除く）。店舗KPIに無い先の月は、ある最後の月の台数のまま。'
       +'<br>・稼働率＝'+bm+'の実績（貸出日数÷貸出できた日数、店舗KPIと同じ）：AA '+pct(B.b.AA.occ)+'・AA以外 '+pct(B.b.BTX.occ)+'・HANDYMAN '+pct(B.b.HDM.occ)+'。全月同じ。'
       +'<br>・1日単価＝'+bm+'の実績（売上÷貸出日数、税込：AA '+num(B.b.AA.price)+'円・AA以外 '+num(B.b.BTX.price)+'円・HANDYMAN '+num(B.b.HDM.price)+'円）を、観光の流入が多い月ほど高く、少ない月ほど低く置いています。月の山谷＝'+esc(BP_CFG.seasonSrc)+'。11・12月は山谷の低い月なので、年平均の単価は実績より高くなります。計画上の単価で、実際の販売価格は変えていません。'
-      +'<br>・支出＝支出タブ（PLと同じ数字）の'+(+BP_CFG.fixedFrom.slice(5))+'月の額で毎月固定。売上で自動に変わる支払手数料（OTA手数料）だけ売上に連動（'+(+BP_CFG.fixedFrom.slice(5))+'月の 支払手数料÷売上＝'+pct(D.feeRate||0)+'）。リース料・保険料は車両リストの月ごとの額（PLと同じ）、広告運用＝広告宣伝費×20%。'+esc(BP_CFG.fixedSkip.join('・'))+'は'+(+BP_CFG.fixedFrom.slice(5))+'月だけの支出なので入れていません。'
+      +'<br>・支出＝支出タブと同じ科目・同じ並び（支出合計はPLの支出合計と同じ）。目標は支出タブ（PLと同じ数字）の'+(+BP_CFG.fixedFrom.slice(5))+'月の額で毎月固定。売上で自動に変わる支払手数料（OTA手数料）だけ売上に連動（'+(+BP_CFG.fixedFrom.slice(5))+'月の 支払手数料÷売上＝'+pct(D.feeRate||0)+'）。リース料・保険料は車両リストの月ごとの額（PLと同じ）、広告運用＝広告宣伝費×20%。'+esc(BP_CFG.fixedSkip.join('・'))+'は'+(+BP_CFG.fixedFrom.slice(5))+'月だけの支出なので入れていません。'
       +'<br>・12月は途中なので、12月が締まるまでは目標（11・12月の実績から作る）も少し動きます。'
       +'<br>・分け方：売上はBUDDICAとHANDYMANを予約のブランドで分け、AAはAAの車に配車した予約の売上（AA以外＝BUDDICA−AA）。台数・稼働率・リース料・保険料は車のブランド。予約外売上・売上枠と、ブランドに分けられない費用（給与・家賃など）は全体にだけ出します。'
       +'<br>出所：実績はPLタブと同じ（bt_mtg_h2 '+esc(D.P.gen||'')+'・bt_ota_brand_split・bt_accounting・bt_vehicles×bt_vehicle_monthly_kpi・bt_pl_manual）。</div>';
