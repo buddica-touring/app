@@ -229,6 +229,36 @@ window.BP=(function(){
     return '<div class="bp-pp-w"><div class="bp-set-h"><b>目標との差を埋める提案（稼働率か単価か）</b><span>目標に届かないクラスごとに、稼働率で埋める場合と単価で埋める場合の数字を出し、目標より低い方を勧めます（画面の中の計算で、実際の価格は変えません）。単価で'+PRICE_CAP+'倍を超える案や、空きが足りない案は勧めません。</span></div>'
       +one(cur,"cur")+one(prev,"prev")+'</div>';
   }
+  // 単価のレビュー（月別）（オーナー 2026-12-27「単価のレビューを月別で」）：クラスごと・月ごとの1日単価を 目標 と 実績（先の月は入っている予約）で比べる。
+  //   判定：差が ±REV_TH 以内＝目標どおり、それより低い/高い。貸出日数が クラス REV_MIN_C 日・月 REV_MIN_M 日 未満は「件数が少なく判断できない」。画面の計算だけで価格は変えない
+  const REV_TH=0.05, REV_MIN_C=10, REV_MIN_M=30;
+  function reviewHtml(brs,ex){
+    const ks=Object.keys(D.B.c).filter(k=>brs.some(b=>b[0]===D.B.c[k].br)), cur=D.cur, sg=v=>(v>=0?'+':'−')+num(Math.abs(v));
+    const cards=D.M.map(m=>{
+      const T=m>=BP_CFG.targetFrom?monthRow(m,true):null, a=D.A[m]||{c:{}}, st=m<cur?'実績':m===cur?'途中（実績＋予約）':'入っている予約';
+      let tS=0,tR=0,aS=0,aR=0;const rows=[];
+      ks.forEach(k=>{const x=a.c[k]||{rd:0,sales:0}, t=T&&T.b[k];if(t){tS+=t.sales;tR+=t.rd;}aS+=x.sales;aR+=x.rd;
+        const tp=t&&t.rd?t.price:null, ap=x.rd?x.sales/x.rd:null;
+        rows.push({k,lb:(D.B.c[k].br==="BT"?"BT ":"HDM ")+k.split("|")[1],tp,ap,rd:x.rd,d:tp!=null&&ap!=null?ap-tp:null,r:tp&&ap!=null?ap/tp-1:null,few:x.rd<REV_MIN_C});});
+      const tp=tR?tS/tR:null, ap=aR?aS/aR:null, r=tp&&ap!=null?ap/tp-1:null;
+      let ev,cl;
+      if(!T){ev='クラス別の目標なし（'+mlb(BP_CFG.targetFrom)+'から）';cl='n';}
+      else if(aR<REV_MIN_M){ev='件数が少なく判断できない（貸出 '+aR+'日）';cl='n';}
+      else if(r<-REV_TH){ev='目標より '+num(ex(Math.abs(ap-tp)))+'円（'+Math.round(-r*100)+'%）低い';cl='lo';}
+      else if(r>REV_TH){ev='目標より '+num(ex(ap-tp))+'円（'+Math.round(r*100)+'%）高い';cl='hi';}
+      else{ev='目標どおり（±'+Math.round(REV_TH*100)+'%以内）';cl='ok';}
+      const ok=rows.filter(x=>x.r!=null&&!x.few), lo=ok.filter(x=>x.r<-REV_TH).sort((x,y)=>x.d*x.rd-y.d*y.rd).slice(0,3), hi=ok.filter(x=>x.r>REV_TH).sort((x,y)=>y.d*y.rd-x.d*x.rd).slice(0,3);
+      const lst=L=>L.map(x=>esc(x.lb)+'（'+sg(ex(x.d))+'円・'+x.rd+'日）').join('、');
+      let h='<div class="bp-rv-c '+cl+(m===cur?' now':'')+'"><div class="bp-rv-h"><b>'+m.slice(2,4)+'年'+mlb(m)+'</b><span>'+st+'</span></div>'
+        +'<div class="bp-rv-n">目標 <b>'+(tp?num(ex(tp)):'—')+'</b>　'+(m<cur?'実績':'実績・予約')+' <b>'+(ap!=null?num(ex(ap)):'—')+'</b>（'+aR+'日）</div>'
+        +'<div class="bp-rv-e">'+ev+'</div>'
+        +(cl!=='n'&&lo.length?'<div class="bp-rv-l">低い：'+lst(lo)+'</div>':'')
+        +(cl!=='n'&&hi.length?'<div class="bp-rv-g">高い：'+lst(hi)+'</div>':'');
+      h+='<details><summary>クラス別</summary><table class="bp-rv-t"><tr><th>クラス</th><th>目標</th><th>'+(m<cur?'実績':'実績・予約')+'</th><th>差</th></tr>'
+        +rows.filter(x=>x.tp!=null||x.rd).map(x=>'<tr><td>'+esc(x.lb)+'</td><td>'+(x.tp!=null?num(ex(x.tp)):'—')+'</td><td>'+(x.ap!=null?num(ex(x.ap)):'—')+'<small>'+x.rd+'日</small></td><td class="'+(x.r==null||x.few?'':x.r<-REV_TH?'neg':x.r>REV_TH?'pos':'')+'">'+(x.r==null?'':x.few?'<small>少</small>':Math.round(x.r*100)+'%')+'</td></tr>').join('')+'</table></details></div>';
+      return h;});
+    return '<details class="bp-rv" open><summary><b>単価のレビュー（月別）</b></summary><div class="bp-rv-note">1日単価（'+(TAXV==="inc"?'税込':'税抜')+'）＝売上÷貸出日数。目標＝クラスの1日単価×単価の山谷。終わった月は実績、今月と先の月は入っている予約で比べます。差が±'+Math.round(REV_TH*100)+'%を超えたら「低い／高い」。貸出がクラスで'+REV_MIN_C+'日未満・月で'+REV_MIN_M+'日未満は「件数が少なく判断できない」。低い・高いクラスは差×日数の大きい順に3つまで。売上は返却月・貸出日数はその月の日数で数えるので（店舗KPIと同じ）、月をまたぐ予約がある月は単価が上下に振れます。画面の計算だけで、実際の価格は変えません。</div><div class="bp-rv-w">'+cards.join('')+'</div></details>';
+  }
   let COLS=(()=>{try{return localStorage.getItem("bt_bp_cols")||"3";}catch(e){return "3";}})();
   function render(){
     const body=$("finBP"); if(!body||!D)return;
@@ -323,6 +353,7 @@ window.BP=(function(){
       +'<button class="btn" id="bpReload">🔄 最新に更新</button></div>'
       +'<div class="bp-cards">'+cards+'</div>'
       +proposeHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW))
+      +reviewHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW),ex)
       +inputsHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW),T)
       +'<p class="mobile-table-help">表を横にスワイプすると、月別と合計を確認できます。</p>'
       +'<div class="fn-tw bp-tw"><table class="fn-t fn-m bp-t'+(show3?' bp-3':'')+'">'+h+'</table></div>'
