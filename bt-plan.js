@@ -54,6 +54,8 @@ window.BP=(function(){
     //   occBoostFrom 以降の月（着地見込みの月は除く）の貸出日数・予約件数を同じ割合 occBoost で増やす。単価はそのまま。
     //   各月の稼働率（全体・AA含む）は occBoostMax（11月の実績 60.2%）まで、もう超えている月は上げない。occBoost は年間の営業利益率が15%になる値
     occBoost:1.028, occBoostFrom:"2027-03", occBoostMax:0.602,
+    // 売上の調整の内訳行（上乗せ・そろえ・件数・目安）は出さない（オーナー 2026-12-27「不要 削除」）。数字は変えず表示だけ。true で戻る
+    showAdjRows:false,
     rpbSet:{6:27500,7:27500,8:36000,9:29000,10:28500,11:27500,12:27500},
     mtCostOnlyCls:["AA"],   // このクラスは原価（リース料・保険料）のある車だけ車検・点検を入れる（台数・売上には入れる）
     floorFrom:"2026-12", occFloor:null, rpbFloor:26000,   // 下限：稼働率＝12月の実績（null＝12月の全体の稼働率をそのまま）、予約単価（税込）＝26,000円。0で下限なし
@@ -558,10 +560,10 @@ window.BP=(function(){
       R.push(['【売上高】',pl("売上高"),'sum','g']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
-      if(P.some(o=>o.upD||o.upJ)){R.push(['└ うち8〜11月の単価の上乗せ（データ分 ×'+BP_CFG.priceUpData+'）',o=>ex(o.upD||0),'sum','s']);R.push(['└ うち8〜11月の単価の上乗せ（見立て分）',o=>ex(o.upJ||0),'sum','s']);}
-      if(P.some(o=>o.capCut>1))R.push(['└ うち46台の時の売上（'+num(BP_CFG.salesCap)+'）にそろえて下げた分',o=>ex(-(o.capCut||0)),'sum','s']);
-      if(P.some(o=>o.boostS))R.push(['└ うち予約件数（稼働率）を増やした分（×'+BP_CFG.occBoost+'、稼働率は'+pct(BP_CFG.occBoostMax)+'まで）',o=>ex(o.boostS||0),'sum','s']);
-      if(P.some(o=>o.rpbSetV))R.push(['└ うち予約単価を目安の額（出どころの欄）にした分',o=>ex(o.rpbSet||0),'sum','s']);
+      if(BP_CFG.showAdjRows&&P.some(o=>o.upD||o.upJ)){R.push(['└ うち8〜11月の単価の上乗せ（データ分 ×'+BP_CFG.priceUpData+'）',o=>ex(o.upD||0),'sum','s']);R.push(['└ うち8〜11月の単価の上乗せ（見立て分）',o=>ex(o.upJ||0),'sum','s']);}
+      if(BP_CFG.showAdjRows&&P.some(o=>o.capCut>1))R.push(['└ うち46台の時の売上（'+num(BP_CFG.salesCap)+'）にそろえて下げた分',o=>ex(-(o.capCut||0)),'sum','s']);
+      if(BP_CFG.showAdjRows&&P.some(o=>o.boostS))R.push(['└ うち予約件数（稼働率）を増やした分（×'+BP_CFG.occBoost+'、稼働率は'+pct(BP_CFG.occBoostMax)+'まで）',o=>ex(o.boostS||0),'sum','s']);
+      if(BP_CFG.showAdjRows&&P.some(o=>o.rpbSetV))R.push(['└ うち予約単価を目安の額（出どころの欄）にした分',o=>ex(o.rpbSet||0),'sum','s']);
       if(P.some(o=>o.occUp||o.prUp)){R.push(['└ うち下限で引き上げた分（稼働率・予約単価の下限）',o=>ex(o.floorS||0),'sum','s']);}
       F().SP_GRP.forEach(([g,lb])=>{const kk={};P.forEach(o=>Object.keys(o.sp.G[g]||{}).forEach(ac=>kk[ac]=(kk[ac]||0)+Math.abs(o.sp.G[g][ac].i)));
         const K=F().spKeys(g,Object.keys(kk).sort((x,y)=>kk[y]-kk[x])).filter(ac=>kk[ac]);if(!K.length)return;
