@@ -379,7 +379,7 @@ window.BP=(function(){
   // 中のタブ（オーナー 2026-12-27「みづらい ベースフォーマと違うだろ」「試算などは別タブで」「事業計画はシンプルベースフォーマット」）
   //   plan＝本部の資金繰りページのPLと同じ形（月が横・過去は実績・今月から目標・合計・構成比）、sim＝試算（クラス別の目標入力・目標/実績/差異・15%・提案・レビュー・車検点検）
   let SUB=(()=>{try{return localStorage.getItem("bt_bp_sub")||"plan";}catch(e){return "plan";}})();
-  const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["mix","売上の内訳"],["msum","内訳サマリ"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
+  const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["msum","内訳サマリ"],["mix","売上の内訳"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
   const bindSub=body=>body.querySelectorAll("#bpSub button").forEach(b=>b.onclick=()=>{SUB=b.dataset.s;try{localStorage.setItem("bt_bp_sub",SUB);}catch(e){}render();});
   // 上の操作とまとめを1行に（オーナー 2026-12-27「ここ大きすぎで邪魔」「画面に合わせて全体を」「できるだけ1画面に収めて」）。4つのタブで同じ形
   function topBar(extra){
