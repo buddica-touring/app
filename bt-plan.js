@@ -40,6 +40,10 @@ window.BP=(function(){
     excludeCodes:["ポルシqs4p"],
     // 2027年に増やす車（オーナー 2026-12-27 通話「Cクラスを2027年度にあと4台追加」「50台にして」）。from＝増える月（オーナー同日「4台は4月から」）。lease＝1台の月額（税別、null ならクラスの平均）、ins＝保険料の月額（null ならクラスの平均）
     addCars:[{k:"HDM|C",n:3,from:"2027-04",tentative:false,lease:null,ins:11342},{k:"BT|C",n:1,from:"2027-04",tentative:false,lease:null,ins:11342}],   // 内訳（オーナー 同日「5台ずつにしよ」）＝Cは4月から BUDDICA 5台・HANDYMAN 5台   // ins＝Cクラスで保険の記録がある4台（BT 14,574×2・HDM 7,790・8,430）の平均（オーナー 同日「保険はもう一応平均で入れといて」）
+    // 台数のパターン（オーナー 2026-12-27「４台追加パターンと８台追加パーターンの２タブにしましょう」）：上の段で切り替え。選んだ方を addCars に入れて計算し直すだけ（保存した入力・ほかの決まりは同じ）。
+    //   "4"＝上の addCars のまま（4月から50台）。"8"＝そこにCを4月からさらに4台（BUDDICA 2・HANDYMAN 2、リース・保険は同じ仮置き）＝54台。売上そろえ（salesCap）などの決まりも4台追加と同じ
+    carPlans:[["4","4台追加（50台）"],["8","8台追加（54台）"]],
+    carPlanExtra:{"8":[{k:"HDM|C",n:2,from:"2027-04",tentative:false,lease:null,ins:11342},{k:"BT|C",n:2,from:"2027-04",tentative:false,lease:null,ins:11342}]},
     // 見立て分の上乗せを何割使うか（オーナー 同日「売上は今のままでいい」「厳しくない、達成見込みが見込まれやすい計画に」）：4台を足しても年間の売上を46台の時と同じに保つ割合
     //   →4台足すと見立て分を0にしても年間の売上は46台の時（約7,490万）を上回るので、見立て分は使わない（0）。8〜11月はデータ分（×1.022）だけ
     upJScale:0,
@@ -81,6 +85,10 @@ window.BP=(function(){
   const $=id=>document.getElementById(id);
   const bpFleet=(V,ym)=>F().fleetOf(V,ym).filter(v=>BP_CFG.excludeCodes.indexOf(v.code)<0);
   let D=null, VIEW="all", TAXV="inc", IN={}, MSG="";
+  const ADD4=BP_CFG.addCars.slice();
+  let CARP=(()=>{try{const v=localStorage.getItem("bt_bp_carplan");return BP_CFG.carPlans.some(x=>x[0]===v)?v:"4";}catch(e){return "4";}})();
+  const setCarPlan=v=>{CARP=v;BP_CFG.addCars=ADD4.concat(BP_CFG.carPlanExtra[v]||[]);};
+  setCarPlan(CARP);
   // 本部の「数値目標（BUDDICA）」から開いた時（?embed=bp）は見るだけ（オーナー 2026-12-27「メインを編集したらダッシュボード数値目標（BUDDICA）も自動変更」）。同じプログラム・同じ保存データを読むので数字はずれない
   const RO=/[?&]embed=bp(&|$)/.test(location.search);
 
@@ -504,11 +512,12 @@ window.BP=(function(){
     const S=P.reduce((t,o)=>t+(o.pl[tv]["売上高"]||0),0), C=P.reduce((t,o)=>t+(o.pl[tv]["支出合計"]||0),0), PF=S-C, mg=S?PF/S:0;
     const bs=k=>P.reduce((t,o)=>t+(o.b[k]?ex(o.b[k].sales):0),0), ot=P.reduce((t,o)=>t+ex(o.other||0),0), n=k=>P[P.length-1].b[k]?P[P.length-1].b[k].n:0;
     const seg=(id,a,cur,attr)=>'<span class="bp-seg" id="'+id+'">'+a.map(([k,l])=>'<button '+attr+'="'+k+'" class="'+(cur===k?'on':'')+'">'+l+'</button>').join('')+'</span>';
-    return '<div class="bp-top">'+seg('bpTax',[["inc","税込"],["ex","税抜"]],tv,'data-t')+seg('bpView',[["all","全体"]].concat(BR.map(([k,lb])=>[k,lb])),VIEW,'data-v')+(extra||'')+'<button class="btn" id="bpReload" title="最新に更新">🔄</button>'
+    return '<div class="bp-top">'+seg('bpCarP',BP_CFG.carPlans,CARP,'data-p')+seg('bpTax',[["inc","税込"],["ex","税抜"]],tv,'data-t')+seg('bpView',[["all","全体"]].concat(BR.map(([k,lb])=>[k,lb])),VIEW,'data-v')+(extra||'')+'<button class="btn" id="bpReload" title="最新に更新">🔄</button>'
       +'<span class="bp-line">'+mlb(D.M[0])+'〜'+mlb(D.M[D.M.length-1])+'・'+(tv==="inc"?'税込':'税抜')+'　営業利益 <b class="'+(PF<0?'neg':'')+'">'+num(PF)+'</b>（<b class="'+(mg<BP_CFG.marginTarget?'neg':'')+'">'+pct(mg)+'</b>・目標'+(BP_CFG.marginTarget*100)+'%）'
-      +'　売上 <b>'+num(S)+'</b>＝BUDDICA '+num(bs('BT'))+'（'+n('BT')+'台）＋HANDYMAN '+num(bs('HDM'))+'（'+n('HDM')+'台）＋未配車など '+num(ot)+'　費用 <b>'+num(C)+'</b></span></div>';
+      +'　売上 <b>'+num(S)+'</b>＝BUDDICA '+num(bs('BT'))+'（'+n('BT')+'台）＋HANDYMAN '+num(bs('HDM'))+'（'+n('HDM')+'台）＋未配車など '+num(ot)+'　費用 <b>'+num(C)+'</b></span></div>'+(CARP!=="4"?'<div class="bp-carp-n">8台追加の試算：4台追加の計画に、Cクラスを4月からさらに4台（BUDDICA 2台・HANDYMAN 2台）足したもの。リース・保険はCクラスの平均で仮置き。稼働率・単価の決め方と「年間の売上を46台の時にそろえる」決まりは4台追加と同じ。</div>':'');
   }
   function bindTop(body){
+    body.querySelectorAll("#bpCarP button").forEach(b=>b.onclick=()=>{if(b.dataset.p===CARP)return;setCarPlan(b.dataset.p);try{localStorage.setItem("bt_bp_carplan",CARP);}catch(e){}show(true);});
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
     const r=$("bpReload");if(r)r.onclick=()=>show();
