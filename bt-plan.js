@@ -43,6 +43,9 @@ window.BP=(function(){
     // 見立て分の上乗せを何割使うか（オーナー 同日「売上は今のままでいい」「厳しくない、達成見込みが見込まれやすい計画に」）：4台を足しても年間の売上を46台の時と同じに保つ割合
     //   →4台足すと見立て分を0にしても年間の売上は46台の時（約7,490万）を上回るので、見立て分は使わない（0）。8〜11月はデータ分（×1.022）だけ
     upJScale:0,
+    // 年間の売上をこの額にそろえる（オーナー 2026-12-27「俺は46台の時と同じ売り上げにすべきと言ってる」）＝46台の計画（v36）の年間売上。台数が増えた分は単価を下げて達成しやすくする。
+    // 下げる順：capOrder の1つ目（前年より目標が高い10・11月）から、足りない分は2つ目の月で。着地見込みの月と予約単価の下限（rpbFloor）より下には下げない。null で止める
+    salesCap:74895420, capOrder:[[10,11],[3,4,5,6,7,8,9,12]],
     mtCostOnlyCls:["AA"],   // このクラスは原価（リース料・保険料）のある車だけ車検・点検を入れる（台数・売上には入れる）
     floorFrom:"2026-12", occFloor:null, rpbFloor:26000,   // 下限：稼働率＝12月の実績（null＝12月の全体の稼働率をそのまま）、予約単価（税込）＝26,000円。0で下限なし
     dpbBase:["2026-10","2026-11","2026-12","2027-01","2027-02","2027-03"], dpbK:100,   // 10〜12月の実績＋1〜3月に入っている予約（12/27時点で件数がまとまっている月）
@@ -205,6 +208,15 @@ window.BP=(function(){
   const add=(t,x)=>{["n","rd","ad","sales","c"].forEach(f=>t[f]=(t[f]||0)+(x[f]||0));return t;};
 
   // 1か月分。plan=true＝目標（クラスごとに 台数×日数×稼働率×1日単価×山谷）、false＝実績
+  let CAP=null, CAPK="", CAPOFF=false;
+  function capPlan(){
+    const k=JSON.stringify([IN,BP_CFG.addCars,BP_CFG.salesCap,BP_CFG.capOrder,BP_CFG.upJScale,LAND&&Object.keys(LAND)]);if(CAP&&CAPK===k)return CAP;
+    CAP={g:{},cut:{},left:0};CAPK=k;if(!BP_CFG.salesCap||!D)return CAP;
+    CAPOFF=true;let S=0;const R={};try{D.M.forEach(m=>{const o=monthRow(m,m>=D.cur);S+=o.pl.inc["売上高"]||0;if(m>=D.cur&&!o.land&&o._SC)R[m]={SC:o._SC,room:Math.max(0,o._SC-(D.B.floor.rpb?D.B.floor.rpb*o._ct-D.B.other:0))};});}finally{CAPOFF=false;}
+    let ex=S-BP_CFG.salesCap;
+    BP_CFG.capOrder.forEach(gr=>{if(ex<=0)return;const ms=Object.keys(R).filter(m=>gr.indexOf(+m.slice(5))>=0), RT=ms.reduce((t,m)=>t+R[m].room,0);if(!RT)return;const take=Math.min(ex,RT);
+      ms.forEach(m=>{const c=R[m].room*take/RT;CAP.cut[m]=(CAP.cut[m]||0)+c;CAP.g[m]=1-CAP.cut[m]/R[m].SC;});ex-=take;});
+    CAP.left=Math.max(0,ex);return CAP;}
   function monthRow(m,plan){
     const {B}=D, a=D.A[m], r=a.R;
     const o={b:{},pl:{inc:{},ex:{}}}, br={BT:{n:0,rd:0,ad:0,sales:0,c:0},HDM:{n:0,rd:0,ad:0,sales:0,c:0}};
@@ -225,9 +237,11 @@ window.BP=(function(){
       if(!LD&&BP_CFG.priceUpMonths.indexOf(cm)>=0){let S1=0;Object.values(X).forEach(x=>{S1+=x.sales;});Object.values(X).forEach(x=>x.sales*=BP_CFG.priceUpData);o.upD=S1*(BP_CFG.priceUpData-1);
         let S2=0,C2=0;Object.values(X).forEach(x=>{S2+=x.sales;C2+=x.c;});const ct2=C2+(B.oc||0), tg=BP_CFG.rpbTarget[cm];
         if(tg&&ct2&&(S2+B.other)/ct2<tg&&S2){const f=1+((tg*ct2-B.other)/S2-1)*BP_CFG.upJScale;Object.values(X).forEach(x=>x.sales*=f);o.upJ=S2*(f-1);}}
+      {let S3=0,C3=0;Object.values(X).forEach(x=>{S3+=x.sales;C3+=x.c;});o._SC=S3;o._ct=C3+(B.oc||0);o.capCut=0;
+        if(!CAPOFF&&!LD){const g=capPlan().g[m];if(g!=null&&g<1){Object.values(X).forEach(x=>x.sales*=g);o.capCut=S3*(1-g);}}}
       let SC=0,CC=0;Object.values(X).forEach(x=>{SC+=x.sales;CC+=x.c;});const ct=CC+(B.oc||0);o.prUp=0;
       if(fl.rpb&&ct&&(SC+B.other)/ct<fl.rpb&&SC){const f=(fl.rpb*ct-B.other)/SC;Object.values(X).forEach(x=>x.sales*=f);o.prUp=SC*(f-1);}
-      o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0);if(Math.abs(o.floorS)<1)o.floorS=0;
+      o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0)+(o.capCut||0);if(Math.abs(o.floorS)<1)o.floorS=0;
       Object.keys(X).forEach(k=>{const x=X[k], y={n:x.p.n,ad:x.ad,rd:x.rd,sales:x.sales,c:x.c};o.b[k]=Object.assign(seg(y),{cap:x.cap,floor:x.floor,bk:x.bk});add(br[B.c[k].br],y);});}
     const dv={BT:{l:0,i:0},HDM:{l:0,i:0}};   // 台数を変えた分のリース料（税別）・保険料
     // 目標は配車表の車を全部稼働として数えた費用（vbAll）を基準に、PL（vb）との差も支出に足す。台数を変えた分は差の台数×クラスの1台平均
@@ -483,7 +497,7 @@ window.BP=(function(){
     const yoyTxt=k=>o=>{const y=pyOf(o,k), v=curRpb(o,k);if(!y||!v)return '–';return yoyFmt(v/y.v,o);};
     // 事業計画は昨対だけ（オーナー 2026-12-27「計画にここ不要 昨対だけ」）、内訳サマリは前年の予約単価も
     const pyRows=()=>{if(sumOnly){R.push(['前年の予約単価（件数）',pyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,pyTxt(k),'txt','s']));}R.push(['昨対（予約単価）',yoyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,yoyTxt(k),'txt','s']));};
-    const basis=o=>o.m<cur?'実績':o.land?'<b class="bp-tag l">着地見込み</b>':(o.upD||o.upJ)?'<b class="bp-tag u">単価↑'+(o.upJ?'見立て':'データ')+'</b>':(o.prUp||o.occUp)?'<b class="bp-tag f">下限↑'+(o.occUp?'稼働':'')+(o.prUp?'単価':'')+'</b>':'観光の波';
+    const basis=o=>o.m<cur?'実績':o.land?'<b class="bp-tag l">着地見込み</b>':o.capCut>1?'<b class="bp-tag f">単価↓売上そろえ</b>':(o.upD||o.upJ)?'<b class="bp-tag u">単価↑'+(o.upJ?'見立て':'データ')+'</b>':(o.prUp||o.occUp)?'<b class="bp-tag f">下限↑'+(o.occUp?'稼働':'')+(o.prUp?'単価':'')+'</b>':'観光の波';
     // 根拠（mix のみ。オーナー 同日「事業計画のエビデンスとして」「単価 稼働率 台数」）：目標の売上＝台数×日数×貸出できる割合×稼働率×1日単価×月の倍率
     const ev=k=>{const c=D.B.c[k];if(!c)return {};const x=IN[k]||{}, bm=BP_CFG.base.map(mlb).join('・'), p=par(k);
       return {t:'売上＝台数×日数'+(c.avail<0.999?'×貸出できる割合 '+pct(c.avail):'')+'×稼働率×稼働率の月の倍率（上限100%）×1日単価×単価の月の倍率'+(()=>{const f=[];D.M.forEach(m=>{if(m<D.cur)return;const o=monthRow(m,true).b[k];if(o&&o.cap)f.push(mlb(m)+'は100%で頭打ち');if(o&&o.floor)f.push(mlb(m)+'は予約済み'+Math.round(o.bk)+'日に合わせた');});return f.length?'<br><b class="neg">'+f.join('・')+'</b>':'';})(),
@@ -524,6 +538,7 @@ window.BP=(function(){
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
       if(P.some(o=>o.upD||o.upJ)){R.push(['└ うち8〜11月の単価の上乗せ（データ分 ×'+BP_CFG.priceUpData+'）',o=>ex(o.upD||0),'sum','s']);R.push(['└ うち8〜11月の単価の上乗せ（見立て分）',o=>ex(o.upJ||0),'sum','s']);}
+      if(P.some(o=>o.capCut>1))R.push(['└ うち46台の時の売上（'+num(BP_CFG.salesCap)+'）にそろえて下げた分',o=>ex(-(o.capCut||0)),'sum','s']);
       if(P.some(o=>o.occUp||o.prUp)){R.push(['└ うち下限で引き上げた分（稼働率・予約単価の下限）',o=>ex(o.floorS||0),'sum','s']);}
       F().SP_GRP.forEach(([g,lb])=>{const kk={};P.forEach(o=>Object.keys(o.sp.G[g]||{}).forEach(ac=>kk[ac]=(kk[ac]||0)+Math.abs(o.sp.G[g][ac].i)));
         const K=F().spKeys(g,Object.keys(kk).sort((x,y)=>kk[y]-kk[x])).filter(ac=>kk[ac]);if(!K.length)return;
