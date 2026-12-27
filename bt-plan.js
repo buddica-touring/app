@@ -27,6 +27,9 @@ window.BP=(function(){
     //   occBeta＝0.28＝那覇店の2026年2〜12月の実績で、月の売上の倍率に対して稼働率の倍率がどれだけ動いたか（回帰の傾き0.277、相関0.59。同じ方法で単価は0.60）。
     //   すでに入っている予約の貸出日数が計画を上回るクラス・月は、予約の日数に合わせる
     occBeta:0.28,
+    // 予約単価の1予約あたり日数（オーナー 2026-12-27「予約単価 平均26000円推移してないか？」「計画が低い」）：クラスごとの平均日数は10〜12月の実績と1〜3月に入っている予約。
+    //   先の月は入っている予約の日数の長さを件数の重み（件数÷（件数＋dpbK））で寄せる（早く入る予約は長めなので、件数が少ない月はあまり寄せない）
+    dpbBase:["2026-10","2026-11","2026-12","2027-01","2027-02","2027-03"], dpbK:100,   // 10〜12月の実績＋1〜3月に入っている予約（12/27時点で件数がまとまっている月）
     // 実績・予約に合わせる（オーナー 2026-12-27「実績から整合性合わせて」「データと」）：月ごとに、実績（終わった月）・入っている予約（今月・先の月）の単価の倍率を、
     //   貸出日数に応じた重み（日数÷（日数＋calK））で統計の倍率と混ぜる。予約が少ない月はほぼ統計のまま、多い月ほど実績・予約に寄る。
     //   実績・予約の倍率＝その月の売上÷（その月の貸出日数×クラスごとの11・12月の1日単価）＝クラスの混ざり方の違いを除いた値
@@ -100,7 +103,7 @@ window.BP=(function(){
     const P=P0||await F().loadPL(); const M=months(), cur=F().ymNow(), bm=BP_CFG.base;
     if(!P0)await loadIn();
     const R={}, A={};
-    M.concat(bm).forEach(m=>{if(A[m])return;R[m]=F().plMonth(P,m);const mt=P.sales[m]||null, c=clsOf(mt), fb=P.feeB&&P.feeB[m]||{};
+    M.concat(bm,BP_CFG.dpbBase).forEach(m=>{if(A[m])return;R[m]=F().plMonth(P,m);const mt=P.sales[m]||null, c=clsOf(mt), fb=P.feeB&&P.feeB[m]||{};
       const br={BT:{n:0,ad:0,rd:0,sales:0,c:0},HDM:{n:0,ad:0,rd:0,sales:0,c:0}};
       Object.keys(c).forEach(k=>{const b=br[k.split("|")[0]];["n","ad","rd","sales","c"].forEach(f=>b[f]+=c[k][f]);});
       br.BT.fee=(+fb.b||0)*FEE.BT;br.HDM.fee=(+fb.h||0)*FEE.HDM;
@@ -128,17 +131,19 @@ window.BP=(function(){
     const B={c:{},fee:{},fm,MT,MTna,MTover,MTc}, keys={};
     bm.forEach(m=>Object.keys(A[m].c).forEach(k=>keys[k]=1));Object.keys(FL).forEach(k=>keys[k]=1);
     Object.keys(keys).sort(clsSort).forEach(k=>{
-      const xs=bm.map(m=>A[m].c[k]||{n:0,ad:0,rd:0,sales:0,c:0}), rd=xs.reduce((s,x)=>s+x.rd,0), cn=xs.reduce((s,x)=>s+(x.c||0),0), ad=xs.reduce((s,x)=>s+x.ad,0), sales=xs.reduce((s,x)=>s+x.sales,0), cap=xs.reduce((s,x,i)=>s+x.n*dim(bm[i]),0);
+      const xs=bm.map(m=>A[m].c[k]||{n:0,ad:0,rd:0,sales:0,c:0}), rd=xs.reduce((s,x)=>s+x.rd,0), dx=BP_CFG.dpbBase.map(m=>A[m].c[k]||{rd:0,c:0}), drd=dx.reduce((s,x)=>s+x.rd,0), cn=dx.reduce((s,x)=>s+(x.c||0),0), ad=xs.reduce((s,x)=>s+x.ad,0), sales=xs.reduce((s,x)=>s+x.sales,0), cap=xs.reduce((s,x,i)=>s+x.n*dim(bm[i]),0);
       const sw=rd?xs.reduce((s,x,i)=>s+x.rd*sIdx(bm[i]),0)/rd:1;   // 11・12月の山谷の位置（貸出日数で重み）
       const last=xs[xs.length-1];
-      B.c[k]={br:k.split("|")[0],ns:xs.map(x=>x.n),nAct:last.n,n0:FL[k]||0,nIn:FLi[k]||0,occ0:ad?rd/ad:0,price:rd?sales/rd:0,price0:rd?Math.round(sales/rd/sw/10)*10:0,avail:cap?Math.min(1,ad/cap):1,rd,ad,sales,cn,dpb:cn&&rd?rd/cn:0,few:rd<BP_CFG.fewDays};});
+      B.c[k]={br:k.split("|")[0],ns:xs.map(x=>x.n),nAct:last.n,n0:FL[k]||0,nIn:FLi[k]||0,occ0:ad?rd/ad:0,price:rd?sales/rd:0,price0:rd?Math.round(sales/rd/sw/10)*10:0,avail:cap?Math.min(1,ad/cap):1,rd,ad,sales,cn,drd,dpb:cn&&drd?drd/cn:0,few:rd<BP_CFG.fewDays};});
     // リース料・保険料の1台あたり（オーナー 2026-12-27「実績からクラス別で平均値で試算」）：今の配車表の車（未稼働も含む）をブランド×クラスで集め、
     //   リース料＝車両リストの月額の平均（0円の車も含む＝PLと同じ数え方）、保険料＝保険料の記録がある車だけの平均（空欄は「記録なし」で0円ではないので除く）。
     //   目標の台数が実績（初期値）と違う時だけ、差の台数×平均を支出に足し引き（初期値のままなら支出は今と同じ）
     // 実績の無いクラス（配車表にあるが11・12月に稼働なし）は同じブランドの平均の稼働率・単価
     ["BT","HDM"].forEach(br=>{const ks=Object.keys(B.c).filter(k=>B.c[k].br===br&&B.c[k].rd>0), rd=ks.reduce((s,k)=>s+B.c[k].rd,0), ad=ks.reduce((s,k)=>s+B.c[k].ad,0), pp=rd?ks.reduce((s,k)=>s+B.c[k].rd*B.c[k].price0,0)/rd:0;
-      const cn=ks.reduce((s,k)=>s+B.c[k].cn,0);Object.keys(B.c).forEach(k=>{const c=B.c[k];if(c.br===br&&!c.dpb){c.dpb=cn?rd/cn:2;c.dpbBr=true;}});
+      const cn=ks.reduce((s,k)=>s+B.c[k].cn,0), drd=ks.reduce((s,k)=>s+B.c[k].drd,0);Object.keys(B.c).forEach(k=>{const c=B.c[k];if(c.br===br&&!c.dpb){c.dpb=cn?drd/cn:3;c.dpbBr=true;}});
       Object.keys(B.c).forEach(k=>{const c=B.c[k];if(c.br!==br||c.rd>0)return;c.occ0=ad?rd/ad:0;c.price0=Math.round(pp/10)*10;c.avail=1;c.noAct=true;});});
+    B.dpm={};M.forEach(m=>{if(m<cur)return;const c=A[m]&&A[m].c||{};let R=0,E=0,C=0;Object.keys(c).forEach(k=>{const b=B.c[k];if(!b||!b.dpb||!c[k].c)return;R+=c[k].rd;E+=c[k].c*b.dpb;C+=c[k].c;});
+      const w=C/(C+BP_CFG.dpbK);B.dpm[m]={x:E?w*(R/E)+(1-w):1,obs:E?R/E:null,c:C,w};});
     const lb=bm[bm.length-1], CARS={};
     F().fleetOf(P.V,fm).forEach(v=>{const k=brOf(v)+"|"+String(v.type||"");(CARS[k]=CARS[k]||[]).push(v);});
     Object.keys(B.c).forEach(k=>{const L=CARS[k]||[], br=k.split("|")[0], BL=[].concat(...Object.keys(CARS).filter(x=>x.indexOf(br+"|")===0).map(x=>CARS[x]));
@@ -163,7 +168,7 @@ window.BP=(function(){
     const o={b:{},pl:{inc:{},ex:{}}}, br={BT:{n:0,rd:0,ad:0,sales:0,c:0},HDM:{n:0,rd:0,ad:0,sales:0,c:0}};
     if(!plan)Object.keys(a.c).forEach(k=>{o.b[k]=seg(a.c[k]);add(br[k.split("|")[0]],a.c[k]);});
     else Object.keys(B.c).forEach(k=>{const p=par(k), ad=p.n*dim(m)*p.avail, ow=p.occ*oIdx(m), cap=ow>1, bk=(a.c[k]||{}).rd||0;let rd=ad*Math.min(1,ow);const floor=bk>rd+0.5;if(floor)rd=bk;
-      const x={n:p.n,ad,rd,sales:rd*p.price*sIdx(m),c:B.c[k].dpb?rd/B.c[k].dpb:0};o.b[k]=Object.assign(seg(x),{cap,floor,bk});add(br[B.c[k].br],x);});
+      const x={n:p.n,ad,rd,sales:rd*p.price*sIdx(m),c:B.c[k].dpb?rd/(B.c[k].dpb*((B.dpm[m]||{}).x||1)):0};o.b[k]=Object.assign(seg(x),{cap,floor,bk});add(br[B.c[k].br],x);});
     const dv={BT:{l:0,i:0},HDM:{l:0,i:0}};   // 台数を変えた分のリース料（税別）・保険料
     // 目標は配車表の車を全部稼働として数えた費用（vbAll）を基準に、PL（vb）との差も支出に足す。台数を変えた分は差の台数×クラスの1台平均
     if(plan){BR.forEach(([k])=>{dv[k].l+=a.vbAll[k].lease-a.vb[k].lease;dv[k].i+=a.vbAll[k].ins-a.vb[k].ins;});
@@ -466,7 +471,7 @@ window.BP=(function(){
     const mg=S?PF/S:0;
     body.innerHTML=subBar()+topBar()
       +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl'+(mix&&!sumOnly?' bp-mx':'')+'">'+h+'</table></div>'
-      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.base.map(mlb).join('・')+'の実績）。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
+      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.dpbBase.map(mlb).join('・')+'の実績、先の月は入っている予約の日数の長さに件数に応じて寄せる）。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
