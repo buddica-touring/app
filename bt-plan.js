@@ -23,6 +23,10 @@ window.BP=(function(){
     //   β＝0.52＝那覇店の2026年2〜12月の実績で、売上の山谷に対して1日単価がどれだけ動いたか（月の売上の倍率と1日単価の倍率の回帰、相関0.82）
     season:{1:290900,2:306270,3:437130,4:408810,5:417250,6:342995,7:379465,8:560295,9:409060,10:453800,11:459515,12:373715},
     seasonBeta:0.52,
+    // 稼働率の山谷（オーナー 2026-12-27「1月の売上なぜ高いの」→稼働率にも観光の波を掛ける案に「はい」）：稼働率の倍率＝1＋occBeta×（その月の流入÷基準の月（11・12月）の流入−1）、上限100%。
+    //   occBeta＝0.28＝那覇店の2026年2〜12月の実績で、月の売上の倍率に対して稼働率の倍率がどれだけ動いたか（回帰の傾き0.277、相関0.59。同じ方法で単価は0.60）。
+    //   すでに入っている予約の貸出日数が計画を上回るクラス・月は、予約の日数に合わせる
+    occBeta:0.28,
     // 実績・予約に合わせる（オーナー 2026-12-27「実績から整合性合わせて」「データと」）：月ごとに、実績（終わった月）・入っている予約（今月・先の月）の単価の倍率を、
     //   貸出日数に応じた重み（日数÷（日数＋calK））で統計の倍率と混ぜる。予約が少ない月はほぼ統計のまま、多い月ほど実績・予約に寄る。
     //   実績・予約の倍率＝その月の売上÷（その月の貸出日数×クラスごとの11・12月の1日単価）＝クラスの混ざり方の違いを除いた値
@@ -46,6 +50,8 @@ window.BP=(function(){
   // 単価の倍率：統計（香川の宿泊者数×β）の倍率 SST、実績・予約と混ぜた倍率 SIX（load で作る）。sIdx＝年平均1にそろえた倍率
   const SST=(()=>{const v=BP_CFG.season,bm=BP_CFG.base.map(x=>+x.slice(5)),b0=bm.reduce((t,m)=>t+v[m],0)/bm.length,P={};for(let m=1;m<=12;m++)P[m]=1+BP_CFG.seasonBeta*(v[m]/b0-1);return P;})();
   let SIX=null;
+  const OST=(()=>{const v=BP_CFG.season,bm=BP_CFG.base.map(x=>+x.slice(5)),b0=bm.reduce((t,m)=>t+v[m],0)/bm.length,P={};for(let m=1;m<=12;m++)P[m]=1+BP_CFG.occBeta*(v[m]/b0-1);return P;})();
+  const oIdx=ym=>OST[+ym.slice(5)];
   const sIdx=ym=>{const P=SIX?SIX.p:SST, mu=Object.values(P).reduce((a,b)=>a+b,0)/12;return P[+ym.slice(5)]/mu;};
   const clsSort=(a,b)=>{const x=a.split("|")[1],y=b.split("|")[1];if(x===y)return 0;if(x==="AA")return -1;if(y==="AA")return 1;return x<y?-1:1;};
   const clsLb=k=>k.split("|")[1]+"クラス";
@@ -156,7 +162,8 @@ window.BP=(function(){
     const {B}=D, a=D.A[m], r=a.R;
     const o={b:{},pl:{inc:{},ex:{}}}, br={BT:{n:0,rd:0,ad:0,sales:0,c:0},HDM:{n:0,rd:0,ad:0,sales:0,c:0}};
     if(!plan)Object.keys(a.c).forEach(k=>{o.b[k]=seg(a.c[k]);add(br[k.split("|")[0]],a.c[k]);});
-    else Object.keys(B.c).forEach(k=>{const p=par(k), ad=p.n*dim(m)*p.avail, rd=ad*p.occ, x={n:p.n,ad,rd,sales:rd*p.price*sIdx(m),c:B.c[k].dpb?rd/B.c[k].dpb:0};o.b[k]=seg(x);add(br[B.c[k].br],x);});
+    else Object.keys(B.c).forEach(k=>{const p=par(k), ad=p.n*dim(m)*p.avail, ow=p.occ*oIdx(m), cap=ow>1, bk=(a.c[k]||{}).rd||0;let rd=ad*Math.min(1,ow);const floor=bk>rd+0.5;if(floor)rd=bk;
+      const x={n:p.n,ad,rd,sales:rd*p.price*sIdx(m),c:B.c[k].dpb?rd/B.c[k].dpb:0};o.b[k]=Object.assign(seg(x),{cap,floor,bk});add(br[B.c[k].br],x);});
     const dv={BT:{l:0,i:0},HDM:{l:0,i:0}};   // 台数を変えた分のリース料（税別）・保険料
     // 目標は配車表の車を全部稼働として数えた費用（vbAll）を基準に、PL（vb）との差も支出に足す。台数を変えた分は差の台数×クラスの1台平均
     if(plan){BR.forEach(([k])=>{dv[k].l+=a.vbAll[k].lease-a.vb[k].lease;dv[k].i+=a.vbAll[k].ins-a.vb[k].ins;});
@@ -411,7 +418,7 @@ window.BP=(function(){
     const R=[];   // [ラベル, 値の関数, 種類 sum|avg|rate|price, 行の見た目]
     // 根拠（mix のみ。オーナー 同日「事業計画のエビデンスとして」「単価 稼働率 台数」）：目標の売上＝台数×日数×貸出できる割合×稼働率×1日単価×月の倍率
     const ev=k=>{const c=D.B.c[k];if(!c)return {};const x=IN[k]||{}, bm=BP_CFG.base.map(mlb).join('・'), p=par(k);
-      return {t:'売上＝台数×日数'+(c.avail<0.999?'×貸出できる割合 '+pct(c.avail):'')+'×稼働率×1日単価×月の倍率',
+      return {t:'売上＝台数×日数'+(c.avail<0.999?'×貸出できる割合 '+pct(c.avail):'')+'×稼働率×稼働率の月の倍率（上限100%）×1日単価×単価の月の倍率'+(()=>{const f=[];D.M.forEach(m=>{if(m<D.cur)return;const o=monthRow(m,true).b[k];if(o&&o.cap)f.push(mlb(m)+'は100%で頭打ち');if(o&&o.floor)f.push(mlb(m)+'は予約済み'+Math.round(o.bk)+'日に合わせた');});return f.length?'<br><b class="neg">'+f.join('・')+'</b>':'';})(),
         n:x.n!=null?'<b class="in">入力 '+p.n+'台</b>（配車表 '+c.n0+'台）':'配車表（'+mlb(D.B.fm)+'）の全車 '+c.n0+'台'+(c.nIn?'（うち未稼働'+c.nIn+'台も稼働の前提）':''),
         o:x.occ!=null?'<b class="in">入力 '+pct(p.occ)+'</b>（実績 '+pct(c.occ0)+'）':c.noAct?'実績なし→同じブランドの平均 '+pct(c.occ0)+'（仮置き）':bm+'の実績 '+pct(c.occ0)+'（貸出 '+c.rd+'日÷貸出できた '+c.ad+'日）'+(c.few?'・貸出30日未満でぶれが大きい':''),
         p:x.price!=null?'<b class="in">入力 '+num(ex(p.price))+'円</b>（実績から '+num(ex(c.price0))+'円）×月の倍率':c.noAct?'実績なし→同じブランドの平均 '+num(ex(c.price0))+'円（仮置き）×月の倍率':bm+'の実績 '+num(ex(c.price))+'円（売上 '+num(ex(c.sales))+'÷貸出 '+c.rd+'日）を山谷で割り戻した年平均 '+num(ex(c.price0))+'円×月の倍率'};};
@@ -421,6 +428,7 @@ window.BP=(function(){
       const ks=Object.keys(D.B.c).sort(clsSort);
       BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{ks.filter(k=>D.B.c[k].br===b).forEach(k=>kpi(k,lb+' '+clsLb(k),'b'));kpi(b,'【'+lb+' 計】','t');});
       if(VIEW==="all"){kpi('ALL','【BUDDICA＋HANDYMAN】','t');R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','b',BP_CFG.base.map(mlb).join('・')+'の平均（月 '+num(ex(D.B.other))+'円）。クラスに分けられない未配車の予約・予約外売上・売上枠']);R.push(['【売上高】（事業計画の売上高と同じ）',pl("売上高"),'sum','t']);}
+      R.push(['稼働率の月の倍率',o=>({n:o.m>=D.cur?oIdx(o.m):1,d:1}),'idx','b','香川県の延べ宿泊者数の11・12月比×'+BP_CFG.occBeta+'（那覇店の2026年2〜12月の実績で、売上の山谷に対して稼働率が動いた割合）。11・12月の稼働率に掛ける。上限100%、予約済みの日数が上回る月は予約に合わせる']);
       R.push(['月の倍率（1日単価の山谷）',o=>({n:sIdx(o.m||''),d:1}),'idx','b','香川県の延べ宿泊者数（観光庁 宿泊旅行統計、2024・25年平均）×0.52（那覇店の実績で単価が動いた割合）を、高松の実績・予約の単価と貸出日数の重みで混ぜた値（年平均＝1）。詳しくは「試算」の単価のレビュー']);
     }else if(VIEW==="all"){
       R.push(['運用台数',bv('ALL',x=>x.n),'avg','b']);
