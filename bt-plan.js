@@ -475,15 +475,17 @@ window.BP=(function(){
       // 予約単価（オーナー 2026-12-27「運用台数の下に 予約単価 追加」）＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別の件数）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（11・12月の実績）
       R.push(['予約単価（全体＝売上高÷予約件数）',o=>({n:o.pl[tv]['売上高']||0,d:o.ct||0}),'price','b']);
       // 事業計画は全体だけ（オーナー 2026-12-27「予約単価も昨対追加 ブランド内訳不要」「全体（AA含む）と除外 と昨対」）。ブランド別は内訳サマリ
-      R.push(['　昨対（予約単価）',yoyTxt('ALL'),'txt','s']);
+      // 前年度実績（オーナー 2026-12-27「前年度実績 に表示変更」「昨対」）：％ではなく前年の実際の数字
+      const pyMark=o=>F().addYm(o.m,-12)>=cur?'<small>（途中）</small>':'';
+      R.push(['　前年度実績',o=>{const y=pyOf(o,'ALL');return y?num(ex(y.v))+pyMark(o):'–';},'txt','s']);
       // 稼働率（オーナー 2026-12-27「計画 予約単価の下に稼働率追加」）：内訳サマリと同じ数字（貸出日数÷貸出可能日数）。AA含む・AA除く
       const exAA=k=>o=>{const x=o.b&&o.b[k], y=o.b&&o.b['BT|AA']||{rd:0,ad:0};return x?{n:x.rd-y.rd,d:x.ad-y.ad}:{n:0,d:0};};
       // 稼働率の昨対＝計画÷前年の割合（予約単価と同じ％）。前年は稼働車だけ、計画は全車（未稼働込み）が分母
       const occOf=(rd,ad,a,aa)=>{if(aa&&a){rd-=a.rd;ad-=a.ad;}return ad?rd/ad:0;};
       const occYoy=aa=>o=>{const a=D.A[F().addYm(o.m,-12)];if(!a||!a.mt)return '–';const py=occOf(a.br.BT.rd+a.br.HDM.rd,a.br.BT.ad+a.br.HDM.ad,a.c['BT|AA'],aa);
-        const x=o.b&&o.b.ALL;if(!x||!py)return '–';const v=occOf(x.rd,x.ad,o.b['BT|AA'],aa);return yoyFmt(v/py,o);};
-      R.push(['稼働率（全体・AA含む）',bv('ALL',x=>({n:x.rd,d:x.ad})),'rate','b']);R.push(['　昨対（AA含む）',occYoy(false),'txt','s']);
-      R.push(['稼働率（全体・AA除く）',exAA('ALL'),'rate','b']);R.push(['　昨対（AA除く）',occYoy(true),'txt','s']);
+        return py?pct(py)+pyMark(o):'–';};
+      R.push(['稼働率（全体・AA含む）',bv('ALL',x=>({n:x.rd,d:x.ad})),'rate','b']);R.push(['　前年度実績',occYoy(false),'txt','s']);
+      R.push(['稼働率（全体・AA除く）',exAA('ALL'),'rate','b']);R.push(['　前年度実績',occYoy(true),'txt','s']);
       R.push(['【売上高】',pl("売上高"),'sum','g']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
@@ -522,7 +524,7 @@ window.BP=(function(){
     const mg=S?PF/S:0;
     body.innerHTML=subBar()+topBar()
       +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl'+(mix&&!sumOnly?' bp-mx':'')+'">'+h+'</table></div>'
-      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。全体の予約単価＝売上高÷予約件数（サマリと同じ。未配車の予約・予約外売上も含む）、ブランド別はクラスに入った予約だけ。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.dpbBase.map(mlb).join('・')+'の実績・予約）。計画の出どころ：着地見込み＝サマリの着地見込みを売上に（予約単価は入っている予約の単価）、下限↑＝稼働率が12月の実績'+pct((D.B.floor||{}).occ||0)+'・予約単価が'+num(BP_CFG.rpbFloor)+'円を下回るので引き上げ、観光の波＝台数×稼働率×1日単価×月の波。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。昨対＝計画÷前年（8〜12月だけ、12月の前年は途中＝予約込み）。稼働率の前年は稼働車だけ、計画は47台すべて（未稼働込み）が分母なので、計画の稼働率は低めに出ます。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
+      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。全体の予約単価＝売上高÷予約件数（サマリと同じ。未配車の予約・予約外売上も含む）、ブランド別はクラスに入った予約だけ。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.dpbBase.map(mlb).join('・')+'の実績・予約）。計画の出どころ：着地見込み＝サマリの着地見込みを売上に（予約単価は入っている予約の単価）、下限↑＝稼働率が12月の実績'+pct((D.B.floor||{}).occ||0)+'・予約単価が'+num(BP_CFG.rpbFloor)+'円を下回るので引き上げ、観光の波＝台数×稼働率×1日単価×月の波。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。前年度実績＝前年同月の実績（8〜12月だけ、12月は途中＝予約込み）。稼働率の前年は稼働車だけ、計画は47台すべて（未稼働込み）が分母なので、計画の稼働率は低めに出ます。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
