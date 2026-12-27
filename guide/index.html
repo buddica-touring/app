@@ -144,7 +144,7 @@ body{background:var(--bg);color:var(--ink);font-size:16px;line-height:1.6;}
 .card.collapsed .collapse-ar{transform:rotate(-90deg);}
 .card.collapsible .sec-h{margin-bottom:12px;}
 .card.collapsed .sec-h{margin-bottom:0;}
-.card.collapsed>*:not(.sec-h){display:none!important;}
+.cardbody:not(.bv3) .collapsed>*:not(.sec-h){display:none!important;}
 .card.collapsed{padding-top:14px;padding-bottom:14px;}
 .ro-banner{background:#334155;color:#fff;border-radius:10px;padding:11px 14px;margin-bottom:14px;font-weight:800;font-size:13px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.2);}
 .ro #card1 button,.ro #card2 button,.ro #card1 canvas,.ro #card2 canvas,.ro .pu-pick{pointer-events:none;opacity:.55;}
@@ -169,11 +169,10 @@ body.bv3 #langbar,body.bv3 .wrap>.top,body.bv3 .status,body.bv3 #termsAlert,body
 #bvhdr .bvl{display:flex;gap:6px}
 #bvhdr button{min-height:36px;min-width:40px;font-size:14px;color:#ddd;background:none;border:1px solid rgba(255,255,255,.35);border-radius:12px;padding:4px 10px}
 .bvpane{padding:14px 14px 0;display:none;flex-direction:column;gap:14px}
-.bvpane.on{display:flex}
+.bvpane.on{display:block}.bvpane>*+*{margin-top:14px}
 .bvpane>.card{margin:0}
-body.bv3 .card.collapsed>*:not(.sec-h){display:revert!important}
 .bvh1{font-size:24px;font-weight:800;color:#0F1A33;margin:2px 2px 0}
-.bvback{align-self:flex-start;min-height:44px;background:none;border:0;font-size:17px;font-weight:700;color:#c85a12;display:flex;align-items:center;gap:4px;padding:0}
+.bvback{align-self:flex-start;min-height:44px;background:none;border:0;font-size:17px;font-weight:700;color:#c85a12;display:flex;align-items:center;gap:4px;padding:0}.bvback,.bvback span{white-space:nowrap;flex-shrink:0}.bvback{display:inline-flex;width:auto;max-width:none}.bvback svg{flex-shrink:0;width:22px;height:22px}.bvrno{font-size:13px;color:#4B5563;margin:2px 2px 8px}.bvrno b{color:#1f2937}
 .bvc{background:#fff;border-radius:16px;box-shadow:0 1px 4px rgba(0,0,0,.06);padding:16px}
 .bvsteps{display:flex;gap:4px}
 .bvsteps div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:700;color:#7a8596}
@@ -1287,7 +1286,7 @@ var L=function(){return (typeof LANG!=='undefined'&&LANG)||'ja';};
 var W={
  steps:{ja:['準備','前日','受け取り','利用中','返す日','完了'],en:['Prep','Eve','Pickup','Driving','Return','Done'],zh:['準備','前一天','取車','使用中','還車日','完成'],ko:['준비','전날','수령','이용 중','반납일','완료']},
  tabs:{ja:['予約','変更','車両','連絡'],en:['Booking','Change','Car','Contact'],zh:['預約','變更','車輛','聯絡'],ko:['예약','변경','차량','연락']},
- home:{ja:'ホームへ',en:'Home',zh:'回首頁',ko:'홈으로'},
+ home:{ja:'ホームへ',en:'Home',zh:'回首頁',ko:'홈으로'},rno:{ja:'予約番号',en:'Booking no.',zh:'預約編號',ko:'예약 번호'},shopName:{ja:'BUDDICA 高松店',en:'BUDDICA Takamatsu',zh:'BUDDICA 高松店',ko:'BUDDICA 다카마쓰점'},
  todoLeft:{ja:'まだ済んでいない手続き',en:'Still to do',zh:'尚未完成的手續',ko:'아직 남은 절차'},
  todo:{ja:'ご出発前の手続き',en:'Before you depart',zh:'出發前的手續',ko:'출발 전 절차'},
  left:{ja:'残り',en:'left',zh:'剩下',ko:'남음'},
@@ -1341,7 +1340,7 @@ function todo(){var r=RES||{},a=[];var sg=(typeof signed!=='undefined')?signed:{
   var lk=q('#dmgLocked');a.push({k:'dmg',n:t('dmg'),ok:!!sg[1],sub:lk&&lk.style.display!=='none'?t('dmgSub'):'' ,lock:!!(lk&&lk.style.display!=='none')});
   return a;}
 function paintHome(){if(!RES)return;var r=RES,s=stage(r),h='';
-  h+='<div class="bvsteps">'+t('steps').map(function(x,i){return '<div class="'+(i<=s?'on':'')+'"><i></i>'+x+'</div>';}).join('')+'</div>';
+  h+='<div class="bvsteps">'+t('steps').map(function(x,i){return '<div class="'+(i<=s?'on':'')+'"><i></i>'+x+'</div>';}).join('')+'</div>';if(r.id)h+='<div class="bvrno"><b>'+t('shopName')+'</b> ・ '+t('rno')+' '+esc2(r.id)+'</div>';/* ★12/27 nosh「ホームに予約番号と〜店利用」 */
   var pu=!!r.pickup_time;
   if(s<=2){var tag=s===2?t('today'):s===1?t('tomorrow'):'';h+='<section class="bvc bvhero">'+(tag?'<span class="bvtag">'+tag+'</span>':'')+'<div class="bvsub">'+(pu?t('goPlan'):t('shopPlan'))+'</div><div class="bvtime">'+esc2((r.start_date||'').slice(5).replace('-','/'))+' '+esc2(r.pickup_time||r.start_time||'')+'</div><div class="bvpl">'+(pu?t('airport'):t('shop'))+'</div></section>';}
   else if(s<=4){h+='<section class="bvc bvhero"><span class="bvtag">'+(s===4?t('today'):t('using'))+'</span><div class="bvsub">'+t('retPlan')+'</div><div class="bvtime">'+esc2((r.end_date||'').slice(5).replace('-','/'))+' '+esc2(r.dropoff_time||r.end_time||'')+'</div><div class="bvpl">'+(r.dropoff_time?t('shopBack'):t('shop'))+'</div></section>';}
