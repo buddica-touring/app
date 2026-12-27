@@ -15,7 +15,7 @@ window.BP=(function(){
     pastTarget:{"2026-10":4000000,"2026-11":5000000},   // 店舗KPI画面の T_REV_OCT・T_REV（税込）
     fixedFrom:"2026-11",               // 支出の固定額を取る月（支出タブ＝PLと同じ数字）
     fixedSkip:["車検","点検"],          // その月だけの支出なので目標に入れない
-    fixedOverride:{},                  // 固定額を変える時は「科目:税込の月額」
+    fixedOverride:{"消耗品費":35000},  // 固定額を変える時は「科目:税込の月額」（BUDDICA＋HANDYMANの合計）。消耗品費＝オーナー 2026-12-27「消耗品は月35000円」（11月は72,778）
     fewDays:30,                        // 11・12月の貸出日数がこれ未満のクラスは「実績少」の印（初期値のぶれが大きい）
     // 単価の山谷（オーナー 2026-12-27「香川の観光統計に合わせて直して」→ ok）：
     //   流入＝観光庁「宿泊旅行統計調査」香川県の延べ宿泊者数（全施設・人泊）、2024年・2025年の月別の平均（推移表 旧1-2、2026-12-27取得）。
@@ -193,6 +193,7 @@ window.BP=(function(){
   const actOfM=m=>m<=D.cur?monthRow(m,false):null;
 
   const num=n=>F().num(n), esc=s=>F().esc(s);
+  const ovTxt=()=>{const k=Object.keys(BP_CFG.fixedOverride);return k.length?'（'+k.map(a=>a+'は月'+num(BP_CFG.fixedOverride[a])+'円に指定').join('・')+'）':'';};
   const pct=v=>(v*100).toFixed(1)+'%';
   const mlb=m=>(+m.slice(5))+'月';
 
@@ -461,7 +462,7 @@ window.BP=(function(){
         +BR.map(([k,lb])=>kv(lb,num(sum(bv(k,x=>ex(x.sales))))+'<small>（'+num(P[P.length-1].b[k].n)+'台）</small>')).join('')+'</div>'
       +'<div class="bp-seg bp-vw" id="bpView"><button data-v="all" class="'+(VIEW==="all"?'on':'')+'">全体</button>'+BR.map(([k,lb])=>'<button data-v="'+k+'" class="'+(VIEW===k?'on':'')+'">'+lb+'</button>').join('')+'</div>'
       +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl">'+h+'</table></div>'
-      +'<div class="bp-foot">'+(mix?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
+      +'<div class="bp-foot">'+(mix?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
@@ -570,7 +571,7 @@ window.BP=(function(){
       +'<div class="fn-note"><b>目標・実績・差異</b>：差異＝実績−目標（稼働率はポイント）。緑＝目標より良い、赤＝目標より悪い（支出は少ない方が良い）。実績は今月まで（今月は今日までの実績＋入っている予約で、途中の数字）。合計の差異は、目標と実績の両方がある月どうしで比べています。'
       +'<br><b>売上の目標</b>：'+mlb(BP_CFG.targetFrom)+'以降は、ブランド×クラスごとに 台数 × 日数 × 稼働率 × 1日単価（×月の山谷）の合計（上の表で変えられます。初期値＝'+bm+'の実績）。'+(M.some(m=>m<BP_CFG.targetFrom)?'10月・11月は当時の売上の目標（店舗KPI画面：10月 '+num(BP_CFG.pastTarget["2026-10"])+'円・11月 '+num(BP_CFG.pastTarget["2026-11"])+'円、税込）だけで、ほかの行は空欄です。':'')
       +'<br>・クラスは車のブランド×クラス（店舗KPIのクラス別と同じ）。未配車の予約・予約外売上・売上枠はクラスに分けられないので、'+bm+'の平均（月 '+num(B.other)+'円）を全体にだけ足しています。'
-      +'<br>・支出＝支出タブと同じ科目・並び（支出合計はPLの支出合計と同じ）。目標は支出タブの'+mlb(BP_CFG.fixedFrom)+'の額で毎月固定。売上で自動に変わる支払手数料（OTA手数料）だけ売上に連動（'+mlb(BP_CFG.fixedFrom)+'の 支払手数料÷売上＝'+pct(D.feeRate||0)+'）。リース料・保険料は車両リストの月ごとの額（PLと同じ）に、台数を変えた分だけ 差の台数×クラスの1台平均 を足し引き。'+esc(BP_CFG.fixedSkip.join('・'))+'は'+mlb(BP_CFG.fixedFrom)+'だけの支出なので入れていません。'
+      +'<br>・支出＝支出タブと同じ科目・並び（支出合計はPLの支出合計と同じ）。目標は支出タブの'+mlb(BP_CFG.fixedFrom)+'の額で毎月固定'+ovTxt()+'。売上で自動に変わる支払手数料（OTA手数料）だけ売上に連動（'+mlb(BP_CFG.fixedFrom)+'の 支払手数料÷売上＝'+pct(D.feeRate||0)+'）。リース料・保険料は車両リストの月ごとの額（PLと同じ）に、台数を変えた分だけ 差の台数×クラスの1台平均 を足し引き。'+esc(BP_CFG.fixedSkip.join('・'))+'は'+mlb(BP_CFG.fixedFrom)+'だけの支出なので入れていません。'
       +'<br>・2026年12月は途中なので、12月が締まるまでは初期値（11・12月の実績）も少し動きます。'
       +'<br>出所：実績はPLタブ・店舗KPIと同じ（bt_mtg_h2 '+esc(D.P.gen||'')+'・bt_ota_brand_split・bt_accounting・bt_vehicles×bt_vehicle_monthly_kpi・bt_pl_manual）。</div>';
     bindSub(body);
