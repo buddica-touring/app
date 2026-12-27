@@ -446,7 +446,8 @@ window.BP=(function(){
     const pyOf=(o,k)=>{const a=D.A[F().addYm(o.m,-12)];if(!a||!a.mt)return null;if(k==='ALL'){const c=+a.mt.tot_c||0;return c?{v:(+a.mt.tot_r||0)/c,c}:null;}const b=a.br[k];return b&&b.c?{v:b.sales/b.c,c:b.c}:null;};
     const curRpb=(o,k)=>k==='ALL'?(o.ct?(o.pl.inc['売上高']||0)/o.ct:0):(o.b[k]&&o.b[k].c?o.b[k].sales/o.b[k].c:0);
     const pyTxt=k=>o=>{const y=pyOf(o,k);if(!y)return '–';return num(ex(y.v))+'<small>（'+y.c+'件'+(F().addYm(o.m,-12)>=cur?'・途中':'')+'）</small>';};
-    const yoyTxt=k=>o=>{const y=pyOf(o,k), v=curRpb(o,k);if(!y||!v)return '–';const r=v/y.v;return '<span class="'+(r<1?'neg':'')+'">'+pct(r)+'</span>';};
+    const yoyFmt=(r,o)=>'<span class="'+(r<1?'neg':'')+'">'+pct(r)+'</span>'+(F().addYm(o.m,-12)>=cur?'<small>（途中）</small>':'');
+    const yoyTxt=k=>o=>{const y=pyOf(o,k), v=curRpb(o,k);if(!y||!v)return '–';return yoyFmt(v/y.v,o);};
     // 事業計画は昨対だけ（オーナー 2026-12-27「計画にここ不要 昨対だけ」）、内訳サマリは前年の予約単価も
     const pyRows=()=>{if(sumOnly){R.push(['前年の予約単価（件数）',pyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,pyTxt(k),'txt','s']));}R.push(['昨対（予約単価）',yoyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,yoyTxt(k),'txt','s']));};
     const basis=o=>o.m<cur?'実績':o.land?'<b class="bp-tag l">着地見込み</b>':(o.upD||o.upJ)?'<b class="bp-tag u">単価↑'+(o.upJ?'見立て':'データ')+'</b>':(o.prUp||o.occUp)?'<b class="bp-tag f">下限↑'+(o.occUp?'稼働':'')+(o.prUp?'単価':'')+'</b>':'観光の波';
@@ -473,13 +474,16 @@ window.BP=(function(){
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>x.n),'avg','s']));
       // 予約単価（オーナー 2026-12-27「運用台数の下に 予約単価 追加」）＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別の件数）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（11・12月の実績）
       R.push(['予約単価（全体＝売上高÷予約件数）',o=>({n:o.pl[tv]['売上高']||0,d:o.ct||0}),'price','b']);
-      BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>({n:ex(x.sales),d:x.c})),'price','s']));
+      // 事業計画は全体だけ（オーナー 2026-12-27「予約単価も昨対追加 ブランド内訳不要」「全体（AA含む）と除外 と昨対」）。ブランド別は内訳サマリ
+      R.push(['　昨対（予約単価）',yoyTxt('ALL'),'txt','s']);
       // 稼働率（オーナー 2026-12-27「計画 予約単価の下に稼働率追加」）：内訳サマリと同じ数字（貸出日数÷貸出可能日数）。AA含む・AA除く
       const exAA=k=>o=>{const x=o.b&&o.b[k], y=o.b&&o.b['BT|AA']||{rd:0,ad:0};return x?{n:x.rd-y.rd,d:x.ad-y.ad}:{n:0,d:0};};
-      R.push(['稼働率（全体・AA含む）',bv('ALL',x=>({n:x.rd,d:x.ad})),'rate','b']);R.push(['　全体（AA除く）',exAA('ALL'),'rate','s']);
-      R.push(['　BUDDICA（AA含む）',bv('BT',x=>({n:x.rd,d:x.ad})),'rate','s']);R.push(['　BUDDICA（AA除く）',exAA('BT'),'rate','s']);
-      R.push(['　HANDYMAN',bv('HDM',x=>({n:x.rd,d:x.ad})),'rate','s']);
-      pyRows();
+      // 稼働率の昨対＝計画÷前年の割合（予約単価と同じ％）。前年は稼働車だけ、計画は全車（未稼働込み）が分母
+      const occOf=(rd,ad,a,aa)=>{if(aa&&a){rd-=a.rd;ad-=a.ad;}return ad?rd/ad:0;};
+      const occYoy=aa=>o=>{const a=D.A[F().addYm(o.m,-12)];if(!a||!a.mt)return '–';const py=occOf(a.br.BT.rd+a.br.HDM.rd,a.br.BT.ad+a.br.HDM.ad,a.c['BT|AA'],aa);
+        const x=o.b&&o.b.ALL;if(!x||!py)return '–';const v=occOf(x.rd,x.ad,o.b['BT|AA'],aa);return yoyFmt(v/py,o);};
+      R.push(['稼働率（全体・AA含む）',bv('ALL',x=>({n:x.rd,d:x.ad})),'rate','b']);R.push(['　昨対（AA含む）',occYoy(false),'txt','s']);
+      R.push(['稼働率（全体・AA除く）',exAA('ALL'),'rate','b']);R.push(['　昨対（AA除く）',occYoy(true),'txt','s']);
       R.push(['【売上高】',pl("売上高"),'sum','g']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
@@ -518,7 +522,7 @@ window.BP=(function(){
     const mg=S?PF/S:0;
     body.innerHTML=subBar()+topBar()
       +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl'+(mix&&!sumOnly?' bp-mx':'')+'">'+h+'</table></div>'
-      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。全体の予約単価＝売上高÷予約件数（サマリと同じ。未配車の予約・予約外売上も含む）、ブランド別はクラスに入った予約だけ。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.dpbBase.map(mlb).join('・')+'の実績・予約）。計画の出どころ：着地見込み＝サマリの着地見込みを売上に（予約単価は入っている予約の単価）、下限↑＝稼働率が12月の実績'+pct((D.B.floor||{}).occ||0)+'・予約単価が'+num(BP_CFG.rpbFloor)+'円を下回るので引き上げ、観光の波＝台数×稼働率×1日単価×月の波。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
+      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。全体の予約単価＝売上高÷予約件数（サマリと同じ。未配車の予約・予約外売上も含む）、ブランド別はクラスに入った予約だけ。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.dpbBase.map(mlb).join('・')+'の実績・予約）。計画の出どころ：着地見込み＝サマリの着地見込みを売上に（予約単価は入っている予約の単価）、下限↑＝稼働率が12月の実績'+pct((D.B.floor||{}).occ||0)+'・予約単価が'+num(BP_CFG.rpbFloor)+'円を下回るので引き上げ、観光の波＝台数×稼働率×1日単価×月の波。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。昨対＝計画÷前年（8〜12月だけ、12月の前年は途中＝予約込み）。稼働率の前年は稼働車だけ、計画は47台すべて（未稼働込み）が分母なので、計画の稼働率は低めに出ます。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
