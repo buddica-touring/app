@@ -172,17 +172,23 @@ window.BP=(function(){
     const bv=(k,f)=>o=>o&&o.b&&o.b[k]?f(o.b[k]):null;
     const R=[];
     const cnt=v=>num(v)+'台', dd=v=>num(v)+'日';
-    const ops=(keys,head)=>{R.push(['§'+head]);
-      keys.forEach(([k,lb,top])=>R.push([(top?'':'└ ')+'運用台数'+(top?'':' '+lb),bv(k,x=>x.n),{t:'avgN',fmt:cnt,k},top?'bp-k':'sub']));
-      keys.forEach(([k,lb,top])=>R.push([(top?'':'└ ')+'稼働率'+(top?'':' '+lb),bv(k,x=>x.occ),{t:'rate',fmt:pct,k},top?'bp-k':'sub']));
-      keys.forEach(([k,lb,top])=>R.push([(top?'':'└ ')+'貸出日数'+(top?'':' '+lb),bv(k,x=>x.rd),{t:'sum',fmt:dd,nr:1},top?'':'sub']));
-      keys.forEach(([k,lb,top])=>R.push([(top?'':'└ ')+'1日単価'+(top?'':' '+lb),bv(k,x=>ex(x.price)),{t:'price',k},top?'':'sub']));
-      keys.forEach(([k,lb,top])=>R.push([(top?'':'└ ')+'1台あたり月売上'+(top?'':' '+lb),bv(k,x=>ex(x.pc)),{t:'pc',k},top?'':'sub']));};
+    // クラスごとに同じKPIの行（オーナー 2026-12-27「クラス別に並べて実績も含めて KPI は全部一緒で最後グロスにする」「どこのクラスが上がってないとか」）
+    const blk=(k,title,cls0)=>{
+      R.push([title+'　売上',bv(k,x=>ex(x.sales)),{t:'sum',flag:1},cls0]);
+      R.push(['　台数',bv(k,x=>x.n),{t:'avgN',fmt:cnt,k},'sub']);
+      R.push(['　稼働率',bv(k,x=>x.occ),{t:'rate',fmt:pct,k,flag:1},'sub']);
+      R.push(['　1日単価',bv(k,x=>ex(x.price)),{t:'price',k,flag:1},'sub']);
+      R.push(['　1台あたり月売上',bv(k,x=>ex(x.pc)),{t:'pc',k,flag:1},'sub']);};
     const ks=Object.keys(B.c);
+    const brBlocks=brs=>brs.forEach(([b,lb])=>{R.push(['§'+lb+'（クラス別。目標＝台数×稼働率×1日単価、'+mlb(BP_CFG.targetFrom)+'から）']);
+      ks.filter(c=>B.c[c].br===b).forEach(c=>blk(c,lb+' '+clsLb(c),'bp-ck'));
+      blk(b,lb+' 計','bp-k');});
+    let SF,PF;
     if(VIEW==="all"){
-      ops([["ALL","全体",1]].concat(BR.map(([k,lb])=>[k,lb,0])),'運用・単価（目標＝クラスごとの 台数×稼働率×1日単価 の合計）');
-      R.push(['§損益（グロス：BUDDICA・HANDYMAN の売上・費用を差し引き前の総額で）']);
-      R.push(['【売上高】',pl("売上高"),{t:'sum'},'tot']);
+      brBlocks(BR);
+      R.push(['§全体（グロス：BUDDICA＋HANDYMAN、売上・費用は差し引き前の総額）']);
+      blk('ALL','BUDDICA＋HANDYMAN','bp-k');
+      R.push(['【売上高】（店舗KPIの売上）',pl("売上高"),{t:'sum'},'tot']);SF=R[R.length-1][1];
       BR.forEach(([k,lb])=>R.push(['└ '+lb,bv(k,x=>ex(x.sales)),{t:'sum'},'sub']));
       R.push(['└ 未配車・予約外売上・売上枠',o=>o&&!o.onlySales?ex(o.other):null,{t:'sum'},'sub']);
       R.push(['【支出合計】',pl("支出合計"),{t:'sum',c:1},'tot']);
@@ -196,18 +202,17 @@ window.BP=(function(){
           if(TT.length){R.push(['　'+esc(F().ITK_T),o=>o&&o.sp?TT.reduce((t,ac)=>t+(sv(g,ac)(o)||0),0):null,{t:'sum',c:1},'']);TT.forEach(ac=>R.push(['　└ '+esc(F().itkLbl(ac)),sv(g,ac),{t:'sum',c:1},'sub']));}
           return;}
         K.forEach(ac=>R.push(['　'+esc(ac),sv(g,ac),{t:'sum',c:1},'']));});
-      R.push(['【営業利益】（売上−支出合計）',pl("営業利益"),{t:'sum'},'tot pf']);
+      R.push(['【営業利益】（売上−支出合計）',pl("営業利益"),{t:'sum'},'tot pf']);PF=R[R.length-1][1];
     }else{
-      const k=VIEW, lbB=BR.find(x=>x[0]===k)[1], KC=ks.filter(c=>B.c[c].br===k).map(c=>[c,clsLb(c),0]);
-      ops([[k,lbB,1]].concat(KC),'運用・単価（クラス別）');
-      R.push(['§損益（このブランドに直接かかる分だけ。給与・家賃などは全体に）']);
+      const k=VIEW;
+      brBlocks(BR.filter(x=>x[0]===k));
+      R.push(['§このブランドに直接かかる費用と利益（給与・家賃などは全体に）']);
       const sl=o=>o&&o.b&&o.b[k]?ex(o.b[k].sales):null, fe=o=>o&&o.b&&o.b[k]?ex(o.b[k].fee):null, ls=o=>o&&o.b&&o.b[k]?(tv==="inc"?o.b[k].lease*TX:o.b[k].lease):null, ins=o=>o&&o.b&&o.b[k]?o.b[k].ins:null;
-      R.push(['【売上高】',sl,{t:'sum'},'tot']);
-      KC.forEach(([c,l])=>R.push(['└ '+l,bv(c,x=>ex(x.sales)),{t:'sum'},'sub']));
+      SF=sl;
       R.push(['支払手数料（OTA手数料）',fe,{t:'sum',c:1},'']);
       R.push(['リース料（車両リスト・台数の入力では動かない）',ls,{t:'sum',c:1},'']);
       R.push(['保険料（同上）'+(k==="HDM"?'・PLでは業務委託費の立替分':''),ins,{t:'sum',c:1},'']);
-      R.push(['【ブランドの直接利益】',o=>{const v=sl(o);return v==null?null:v-fe(o)-ls(o)-ins(o);},{t:'sum'},'tot pf']);
+      R.push(['【ブランドの直接利益】',o=>{const v=sl(o);return v==null?null:v-fe(o)-ls(o)-ins(o);},{t:'sum'},'tot pf']);PF=R[R.length-1][1];
     }
     const tot=(def,f,list)=>{const L=list.filter(o=>o&&f(o)!=null);if(!L.length)return null;
       if(def.t==='sum')return L.reduce((s,o)=>s+f(o),0);
@@ -229,7 +234,7 @@ window.BP=(function(){
     const totCells=(def,f)=>{const tt=tot(def,f,T), ta=tot(def,f,A), bb=both(f), tm=tot(def,f,T.filter((o,i)=>bb[i])), am=tot(def,f,A.filter((o,i)=>bb[i]));
       const d=(am!=null&&tm!=null)?am-tm:null, fm=v=>v==null?'':(def.t==='avgN'?'平均 '+(Math.round(v*10)/10)+'台':fmtOf(def)(v));
       return kinds.map(kd=>'<td class="b bp-'+kd+(kd==="d"&&d!=null&&Math.round(d*1000)!==0?((d<0)!==!!def.c?' neg':' pos'):'')+'">'+(kd==="t"?fm(tt):kd==="a"?fm(ta):dfmt(def,d))+'</td>').join('');};
-    const tSales=tot({t:'sum'},R.find(r=>r[0]==='【売上高】')[1],T.filter(o=>o&&!o.onlySales))||0;
+    const tSales=tot({t:'sum'},SF,T.filter(o=>o&&!o.onlySales))||0;
     const ncol=1+M.length*kinds.length+kinds.length+1;
     let h='<thead><tr><th rowspan="'+(show3?2:1)+'">（'+(tv==="inc"?'税込':'税抜')+'）（単位：円）</th>'+M.map(m=>'<th colspan="'+kinds.length+'" class="bp-mh'+(m===cur?' bp-now':'')+'">'+m.slice(2,4)+'年'+(+m.slice(5))+'月'+(m===cur?'<small>（途中）</small>':'')+(show3?'':'<br><small>'+KL[COLS]+'</small>')+'</th>').join('')
       +'<th colspan="'+kinds.length+'" class="bp-mh">合計'+(show3?'':'<br><small>'+KL[COLS]+'</small>')+'</th><th rowspan="'+(show3?2:1)+'">構成比<br><small>目標</small></th></tr>';
@@ -237,9 +242,10 @@ window.BP=(function(){
     h+='</thead><tbody>';
     R.forEach(r=>{if(r[0].charAt(0)==='§'){h+='<tr class="cg"><th colspan="'+ncol+'">'+r[0].slice(1)+'</th></tr>';return;}
       const [lb,f,def,cls]=r, tt=tot(def,f,T.filter(o=>o&&!o.onlySales));
-      h+='<tr class="'+(cls||'')+'"><th>'+lb+'</th>'+M.map((m,i)=>cellsFor(def,f,i)).join('')+totCells(def,f)+'<td class="bp-r">'+(def.t==='sum'&&!def.nr&&tSales&&tt!=null?pct(tt/tSales):'')+'</td></tr>';});
+      let bad=false;if(def.flag){const bb=both(f), tm=tot(def,f,T.filter((o,i)=>bb[i])), am=tot(def,f,A.filter((o,i)=>bb[i]));bad=tm!=null&&am!=null&&Math.round((am-tm)*1000)<0;}
+      h+='<tr class="'+(cls||'')+(bad?' bp-bad':'')+'"><th>'+lb+(bad?' <span class="bp-few">未達</span>':'')+'</th>'+M.map((m,i)=>cellsFor(def,f,i)).join('')+totCells(def,f)+'<td class="bp-r">'+(def.t==='sum'&&!def.nr&&tSales&&tt!=null?pct(tt/tSales):'')+'</td></tr>';});
     h+='</tbody>';
-    const sf=R.find(r=>r[0]==='【売上高】')[1], pf=R.find(r=>r[0].indexOf('【営業利益】')===0||r[0]==='【ブランドの直接利益】')[1];
+    const sf=SF, pf=PF;
     const card=(lb,f)=>{const tt=tot({t:'sum'},f,T), ta=tot({t:'sum'},f,A), bb=both(f), tm=tot({t:'sum'},f,T.filter((o,i)=>bb[i])), am=tot({t:'sum'},f,A.filter((o,i)=>bb[i])), d=am!=null&&tm!=null?am-tm:null;
       return '<div class="bp-card"><span>'+lb+'の目標（年間・'+(tv==="inc"?'税込':'税抜')+'）</span><b>'+num(tt||0)+'</b><small>月平均 '+num((tt||0)/12)+'</small><small>実績（今月まで）'+num(ta||0)+'　差異 <em class="'+(d!=null&&d<0?'neg':'pos')+'">'+dfmt({t:'sum'},d)+'</em>（目標のある月どうし）</small></div>';};
     const lbV=VIEW==="all"?"":BR.find(x=>x[0]===VIEW)[1]+" ";
