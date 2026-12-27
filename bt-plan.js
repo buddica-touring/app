@@ -414,7 +414,9 @@ window.BP=(function(){
         n:x.n!=null?'<b class="in">入力 '+p.n+'台</b>（配車表 '+c.n0+'台）':'配車表（'+mlb(D.B.fm)+'）の全車 '+c.n0+'台'+(c.nIn?'（うち未稼働'+c.nIn+'台も稼働の前提）':''),
         o:x.occ!=null?'<b class="in">入力 '+pct(p.occ)+'</b>（実績 '+pct(c.occ0)+'）':c.noAct?'実績なし→同じブランドの平均 '+pct(c.occ0)+'（仮置き）':bm+'の実績 '+pct(c.occ0)+'（貸出 '+c.rd+'日÷貸出できた '+c.ad+'日）'+(c.few?'・貸出30日未満でぶれが大きい':''),
         p:x.price!=null?'<b class="in">入力 '+num(ex(p.price))+'円</b>（実績から '+num(ex(c.price0))+'円）×月の倍率':c.noAct?'実績なし→同じブランドの平均 '+num(ex(c.price0))+'円（仮置き）×月の倍率':bm+'の実績 '+num(ex(c.price))+'円（売上 '+num(ex(c.sales))+'÷貸出 '+c.rd+'日）を山谷で割り戻した年平均 '+num(ex(c.price0))+'円×月の倍率'};};
-    const kpi=(k,title,st)=>{const e=ev(k);R.push([title,bv(k,x=>ex(x.sales)),'sum',st,e.t]);R.push(['台数',bv(k,x=>x.n),'avg','s',e.n]);R.push(['稼働率',bv(k,x=>({n:x.rd,d:x.ad})),'rate','s',e.o]);
+    const kpi=(k,title,st)=>{const e=ev(k);R.push([title,bv(k,x=>ex(x.sales)),'sum',st,e.t]);R.push(['台数',bv(k,x=>x.n),'avg','s',e.n]);const aa=sumOnly&&(k==='BT'||k==='ALL');R.push([aa?'稼働率（AA含む）':'稼働率',bv(k,x=>({n:x.rd,d:x.ad})),'rate','s',e.o]);
+      // オーナー 2026-12-27「AAを含む稼働率と含まない稼働率どちらも出して」
+      if(aa)R.push(['稼働率（AA除く）',o=>{const x=o.b&&o.b[k], y=o.b&&o.b['BT|AA']||{rd:0,ad:0};return x?{n:x.rd-y.rd,d:x.ad-y.ad}:{n:0,d:0};},'rate','s']);
       R.push(['1日単価',bv(k,x=>({n:ex(x.sales),d:x.rd})),'price','s',e.p]);R.push(['予約単価',bv(k,x=>({n:ex(x.sales),d:x.c})),'price','s']);R.push(['1台あたり月売上',bv(k,x=>({n:ex(x.sales),d:x.n})),'price','s']);};
     if(mix){
       const ks=Object.keys(D.B.c).sort(clsSort);
