@@ -38,6 +38,11 @@ window.BP=(function(){
     priceUpMonths:[8,9,10,11], priceUpData:1.022, rpbTarget:{8:36000,9:35000,10:30000,11:30000},
     // 事業計画で稼働に入れない車（オーナー 2026-12-27「Aの911は稼働に入れないで」）：台数・売上・リース・保険・車検点検のすべてから外す。車両マスター・配車表は変えない
     excludeCodes:["ポルシqs4p"],
+    // 2027年に増やす車（オーナー 2026-12-27 通話「Cクラスを2027年度にあと4台追加」「50台にして」）。from＝増える月（オーナー同日「4台は4月から」）。lease＝1台の月額（税別、null ならクラスの平均）、ins＝保険料の月額（null ならクラスの平均）
+    addCars:[{k:"BT|C",n:4,from:"2027-04",tentative:false,lease:null,ins:null}],
+    // 見立て分の上乗せを何割使うか（オーナー 同日「売上は今のままでいい」「厳しくない、達成見込みが見込まれやすい計画に」）：4台を足しても年間の売上を46台の時と同じに保つ割合
+    //   →4台足すと見立て分を0にしても年間の売上は46台の時（約7,490万）を上回るので、見立て分は使わない（0）。8〜11月はデータ分（×1.022）だけ
+    upJScale:0,
     mtCostOnlyCls:["AA"],   // このクラスは原価（リース料・保険料）のある車だけ車検・点検を入れる（台数・売上には入れる）
     floorFrom:"2026-12", occFloor:null, rpbFloor:26000,   // 下限：稼働率＝12月の実績（null＝12月の全体の稼働率をそのまま）、予約単価（税込）＝26,000円。0で下限なし
     dpbBase:["2026-10","2026-11","2026-12","2027-01","2027-02","2027-03"], dpbK:100,   // 10〜12月の実績＋1〜3月に入っている予約（12/27時点で件数がまとまっている月）
@@ -176,8 +181,9 @@ window.BP=(function(){
     return {P,M,cur,R,A,B,feeRate};
   }
   // 入力を反映したクラスの値
-  function par(k){const b=D.B.c[k], x=IN[k]||{};
-    return {n:x.n!=null?+x.n:b.n0, occ:x.occ!=null?+x.occ/100:b.occ0, price:x.price!=null?+x.price:b.price0, avail:b.avail};}
+  const addN=(k,m)=>m?BP_CFG.addCars.reduce((t,a)=>t+(a.k===k&&m>=a.from?+a.n||0:0),0):0;
+  function par(k,m){const b=D.B.c[k], x=IN[k]||{};
+    return {n:(x.n!=null?+x.n:b.n0)+addN(k,m), occ:x.occ!=null?+x.occ/100:b.occ0, price:x.price!=null?+x.price:b.price0, avail:b.avail};}
   const seg=x=>({n:x.n,rd:x.rd,ad:x.ad,c:x.c||0,occ:x.ad?x.rd/x.ad:0,sales:x.sales,price:x.rd?x.sales/x.rd:0,pc:x.n?x.sales/x.n:0});
   const add=(t,x)=>{["n","rd","ad","sales","c"].forEach(f=>t[f]=(t[f]||0)+(x[f]||0));return t;};
 
@@ -186,7 +192,7 @@ window.BP=(function(){
     const {B}=D, a=D.A[m], r=a.R;
     const o={b:{},pl:{inc:{},ex:{}}}, br={BT:{n:0,rd:0,ad:0,sales:0,c:0},HDM:{n:0,rd:0,ad:0,sales:0,c:0}};
     if(!plan)Object.keys(a.c).forEach(k=>{o.b[k]=seg(a.c[k]);add(br[k.split("|")[0]],a.c[k]);});
-    else{const X={};Object.keys(B.c).forEach(k=>{const p=par(k), ad=p.n*dim(m)*p.avail, ow=p.occ*oIdx(m), cap=ow>1, bk=(a.c[k]||{}).rd||0;let rd=ad*Math.min(1,ow);const floor=bk>rd+0.5;if(floor)rd=bk;X[k]={p,ad,rd,rd0:rd,cap,floor,bk};});
+    else{const X={};Object.keys(B.c).forEach(k=>{const p=par(k,m), ad=p.n*dim(m)*p.avail, ow=p.occ*oIdx(m), cap=ow>1, bk=(a.c[k]||{}).rd||0;let rd=ad*Math.min(1,ow);const floor=bk>rd+0.5;if(floor)rd=bk;X[k]={p,ad,rd,rd0:rd,cap,floor,bk};});
       // 下限（オーナー 2026-12-27「12・1は最も低いと考えるなら」「26000円が下限」「12・1の稼働率を下限」）：
       //   ① 全体の稼働率が下限（12月の実績＝店舗KPIのサマリと同じ全体の稼働率）を下回る月は、各クラスの稼働率を同じ割合で上げる（100%まで）
       //   ② 予約単価（売上高÷予約件数、サマリと同じ全体の数え方）が下限を下回る月は、1日単価を同じ割合で上げる
@@ -201,7 +207,7 @@ window.BP=(function(){
       const cm=+m.slice(5);o.upD=0;o.upJ=0;
       if(!LD&&BP_CFG.priceUpMonths.indexOf(cm)>=0){let S1=0;Object.values(X).forEach(x=>{S1+=x.sales;});Object.values(X).forEach(x=>x.sales*=BP_CFG.priceUpData);o.upD=S1*(BP_CFG.priceUpData-1);
         let S2=0,C2=0;Object.values(X).forEach(x=>{S2+=x.sales;C2+=x.c;});const ct2=C2+(B.oc||0), tg=BP_CFG.rpbTarget[cm];
-        if(tg&&ct2&&(S2+B.other)/ct2<tg&&S2){const f=(tg*ct2-B.other)/S2;Object.values(X).forEach(x=>x.sales*=f);o.upJ=S2*(f-1);}}
+        if(tg&&ct2&&(S2+B.other)/ct2<tg&&S2){const f=1+((tg*ct2-B.other)/S2-1)*BP_CFG.upJScale;Object.values(X).forEach(x=>x.sales*=f);o.upJ=S2*(f-1);}}
       let SC=0,CC=0;Object.values(X).forEach(x=>{SC+=x.sales;CC+=x.c;});const ct=CC+(B.oc||0);o.prUp=0;
       if(fl.rpb&&ct&&(SC+B.other)/ct<fl.rpb&&SC){const f=(fl.rpb*ct-B.other)/SC;Object.values(X).forEach(x=>x.sales*=f);o.prUp=SC*(f-1);}
       o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0);if(Math.abs(o.floorS)<1)o.floorS=0;
@@ -209,7 +215,8 @@ window.BP=(function(){
     const dv={BT:{l:0,i:0},HDM:{l:0,i:0}};   // 台数を変えた分のリース料（税別）・保険料
     // 目標は配車表の車を全部稼働として数えた費用（vbAll）を基準に、PL（vb）との差も支出に足す。台数を変えた分は差の台数×クラスの1台平均
     if(plan){BR.forEach(([k])=>{dv[k].l+=a.vbAll[k].lease-a.vb[k].lease;dv[k].i+=a.vbAll[k].ins-a.vb[k].ins;});
-      Object.keys(B.c).forEach(k=>{const c=B.c[k], dn=par(k).n-c.n0;if(!dn)return;dv[c.br].l+=dn*c.leaseOf(m);dv[c.br].i+=dn*c.ins;});}
+      Object.keys(B.c).forEach(k=>{const c=B.c[k], dn=par(k).n-c.n0;if(dn){dv[c.br].l+=dn*c.leaseOf(m);dv[c.br].i+=dn*c.ins;}
+        BP_CFG.addCars.forEach(a=>{if(a.k!==k||m<a.from)return;dv[c.br].l+=(+a.n||0)*(a.lease!=null?+a.lease:c.leaseOf(m));dv[c.br].i+=(+a.n||0)*(a.ins!=null?+a.ins:c.ins);});});}
     BR.forEach(([k])=>{o.b[k]=seg(br[k]);o.b[k].fee=plan?o.b[k].sales*B.fee[k]:a.br[k].fee;o.b[k].lease=a.vb[k].lease+dv[k].l;o.b[k].ins=a.vb[k].ins+dv[k].i;});
     o.b.ALL=seg(add(add({n:0,rd:0,ad:0,sales:0},br.BT),br.HDM));
     o.ct=plan?o.b.ALL.c+(B.oc||0):(+(a.mt&&a.mt.tot_c)||0);   // 予約件数の全体（未配車の予約も含む、店舗KPIのサマリの件数）
@@ -230,7 +237,7 @@ window.BP=(function(){
         G[g][ac]={i,e};});});
       Object.keys(Sm.G).forEach(g=>{if(g==="acct"||g==="man")return;Object.keys(Sm.G[g]).forEach(ac=>{if(VEH.has(ac)&&!(G[g]&&G[g][ac])){(G[g]=G[g]||{})[ac]={i:Sm.G[g][ac].i,e:Sm.G[g][ac].e};}});});
       const addAc=(ac,i,e,g0)=>{if(!i&&!e)return;let g=Object.keys(G).find(g=>g!=="acct"&&g!=="man"&&G[g][ac]);if(!g){g=g0;(G[g]=G[g]||{})[ac]={i:0,e:0};}G[g][ac]={i:G[g][ac].i+i,e:G[g][ac].e+e};};
-      {let si=0,ti=0;const mt=B.MT&&B.MT[m]||{};Object.keys(mt).forEach(k=>{const c=B.c[k], f=c&&c.n0?par(k).n/c.n0:1;si+=mt[k].s*f*(BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost);ti+=mt[k].t*f*BP_CFG.tenkenCost;});
+      {let si=0,ti=0;const mt=B.MT&&B.MT[m]||{};Object.keys(mt).forEach(k=>{const c=B.c[k], f=c&&c.n0?par(k,m).n/c.n0:1;si+=mt[k].s*f*(BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost);ti+=mt[k].t*f*BP_CFG.tenkenCost;});
         addAc("車検",si,si/TX,"acct");addAc("点検",ti,ti/TX,"acct");}
       addAc("リース料",(dv.BT.l+dv.HDM.l)*TX,dv.BT.l+dv.HDM.l,"veh");addAc("保険料",dv.BT.i,dv.BT.i,"veh");addAc("業務委託費（HDM保険料分）",dv.HDM.i,dv.HDM.i,"itaku");
       const T={i:0,e:0};Object.keys(G).forEach(g=>Object.keys(G[g]).forEach(ac=>{T.i+=G[g][ac].i;T.e+=G[g][ac].e;}));
@@ -480,6 +487,7 @@ window.BP=(function(){
     }else if(VIEW==="all"){
       R.push(['計画の出どころ',basis,'txt','s']);
       R.push(['運用台数',bv('ALL',x=>x.n),'avg','b']);
+      if(BP_CFG.addCars.length)R.push(['　うち2027年に増やす車'+(BP_CFG.addCars.some(a=>a.tentative)?'（時期は仮置き）':''),o=>{const n=BP_CFG.addCars.reduce((t,a)=>t+(o.m>=a.from&&o.m>=cur?+a.n||0:0),0);return n?n+'台':'–';},'txt','s']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>x.n),'avg','s']));
       // 予約単価（オーナー 2026-12-27「運用台数の下に 予約単価 追加」）＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別の件数）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（11・12月の実績）
       R.push(['予約単価（全体＝売上高÷予約件数）',o=>({n:o.pl[tv]['売上高']||0,d:o.ct||0}),'price','b']);
