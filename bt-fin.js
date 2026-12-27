@@ -1356,5 +1356,7 @@ window.FIN=(function(){
     }catch(e){body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
   const taxFree=a=>TAX_FREE.has(String(a||"").split("/")[0]);   // 消費税のかからない科目（数値計画シミュレーションも同じ扱い）
-  return {taxFree,showPLS,showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
+  // 事業計画タブ（bt-plan.js、オーナー指示 2026-12-27）が PL と同じ計算を使うための入口（数字を別に計算しない）
+  const _bp={loadPL,plMonth,fleetOf,isAct,firstAct,leaseAt,costParts,isHDM,insOn,PL,plCostGroup,ymNow,addYm,esc,num};
+  return {_bp,taxFree,showPLS,showFleet,showSpend,showPL,showVPL,showCPL,showUPC,summary,planFleetCosts,planPLExpenses};
 })();
