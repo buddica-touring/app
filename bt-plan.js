@@ -108,18 +108,25 @@ window.BP=(function(){
     if(!(k in INSPH)){const L=(V.vs||[]).filter(x=>brOf(x)===b&&(+(F().costParts(x).ins)||0)>0&&BP_CFG.excludeCodes.indexOf(x.code)<0), C=L.filter(x=>String(x.type||'')===String(v.type||''));
       const av=a=>a.length?Math.round(a.reduce((t,x)=>t+(+F().costParts(x).ins),0)/a.length):0;INSPH[k]=C.length?{v:av(C),src:'仮置き（クラス平均）'}:{v:av(L),src:'仮置き（ブランド平均）'};}
     return INSPH[k];}
+  // 計画のリース料（オーナー 2026-12-27「だから平均とれって言ったろ」）：0円の車は同じブランド×クラスの0円でない車の平均、無ければ同じクラス、それも無ければブランドの平均を仮置き（計画の中だけ。車両マスター・PLには書かない）。AA（原価なし）は0のまま
+  function leasePlan(V,v,ym){const r=F().leaseAt(v,ym);if(r>0)return {v:r,src:'記録'};
+    if(BP_CFG.mtCostOnlyCls.indexOf(String(v.type))>=0&&!(+(F().costParts(v).ins)>0))return {v:0,src:'AA原価なし'};
+    const b=brOf(v), t=String(v.type||''), L=bpFleet(V,ym).filter(x=>F().leaseAt(x,ym)>0), av=a=>a.length?Math.round(a.reduce((s,x)=>s+F().leaseAt(x,ym),0)/a.length):0;
+    const C=L.filter(x=>brOf(x)===b&&String(x.type||'')===t);if(C.length)return {v:av(C),src:'仮置き（クラス平均）'};
+    const T=L.filter(x=>String(x.type||'')===t);if(T.length)return {v:av(T),src:'仮置き（全体のクラス平均）'};
+    return {v:av(L.filter(x=>brOf(x)===b)),src:'仮置き（ブランド平均）'};}
   // 全台の一覧：保険（月額・出どころ）・車検の月・点検の月・対象外の理由
   function audit(){const A=D.B.AUD||[], ml=a=>a.length?a.map(y=>+y.slice(5)+'月').join('・'):'–', bl=k=>(k.split('|')[0]==='HDM'?'HDM ':'BT ')+k.split('|')[1];
     const nPh=A.filter(x=>/仮置き/.test(x.ins.src)).length;
-    let h='<div class="bp-mg-n">配車表の'+A.length+'台'+(BP_CFG.addCars.length?'＋2027年に増やす車':'')+'。保険の仮置き '+nPh+'台（記録が無いので同じブランド×クラスの平均。計画の中だけで、車両マスター・PLには書いていません）。HANDYMANの保険は「業務委託費（HDM保険料分）」に入ります。</div><table class="bp-pl"><tr><th>車</th><th>クラス</th><th>保険（月）</th><th>車検（2027）</th><th>半年点検（2027）</th></tr>';
-    A.forEach(x=>{const ph=/仮置き/.test(x.ins.src);h+='<tr><td class="bp-it">'+esc(x.code)+' '+esc(x.name)+'</td><td>'+bl(x.k)+'</td><td>'+(x.ins.v?num(x.ins.v):'0')+'<br><small'+(ph?' class="neg"':'')+'>'+esc(x.ins.src)+'</small></td><td>'+(x.skip?'<small>入れない（AAで原価なし）</small>':ml(x.sh))+'</td><td>'+(x.skip?'<small>入れない（AAで原価なし）</small>':x.na?'<small>期日の記録なし</small>':ml(x.tk))+'</td></tr>';});
-    BP_CFG.addCars.forEach(a=>{const c=D.B.c[a.k];for(let i=1;i<=a.n;i++)h+='<tr><td class="bp-it">追加'+i+'（'+(+a.from.slice(5))+'月〜）</td><td>'+bl(a.k)+'</td><td>'+num(a.ins!=null?a.ins:c?c.ins:0)+'<br><small class="neg">仮置き（クラス平均）</small></td><td colspan="2"><small>同じクラスの車の予定を台数の割合で上乗せ（仮置き）</small></td></tr>';});
+    let h='<div class="bp-mg-n">配車表の'+A.length+'台'+(BP_CFG.addCars.length?'＋2027年に増やす車':'')+'。リース・保険の仮置き（記録が0円・無い車は同じブランド×クラスの0円でない車の平均。計画の中だけで、車両マスター・PLには書いていません）。HANDYMANの保険は「業務委託費（HDM保険料分）」に入ります。</div><table class="bp-pl"><tr><th>車</th><th>クラス</th><th>リース（月・税別）</th><th>保険（月）</th><th>車検（2027）</th><th>半年点検（2027）</th></tr>';
+    A.forEach(x=>{const ph=/仮置き/.test(x.ins.src);h+='<tr><td class="bp-it">'+esc(x.code)+' '+esc(x.name)+'</td><td>'+bl(x.k)+'</td><td>'+(x.ls?num(x.ls.v)+'<br><small'+(/仮置き/.test(x.ls.src)?' class="neg"':'')+'>'+esc(x.ls.src)+'</small>':'–')+'</td><td>'+(x.ins.v?num(x.ins.v):'0')+'<br><small'+(ph?' class="neg"':'')+'>'+esc(x.ins.src)+'</small></td><td>'+(x.skip?'<small>入れない（AAで原価なし）</small>':ml(x.sh))+'</td><td>'+(x.skip?'<small>入れない（AAで原価なし）</small>':x.na?'<small>期日の記録なし</small>':ml(x.tk))+'</td></tr>';});
+    BP_CFG.addCars.forEach(a=>{const c=D.B.c[a.k];for(let i=1;i<=a.n;i++)h+='<tr><td class="bp-it">追加'+i+'（'+(+a.from.slice(5))+'月〜）</td><td>'+bl(a.k)+'</td><td>'+num(a.lease!=null?a.lease:c?Math.round(c.leaseOf(a.from)):0)+'<br><small class="neg">仮置き（クラス平均）</small></td><td>'+num(a.ins!=null?a.ins:c?c.ins:0)+'<br><small class="neg">仮置き（クラス平均）</small></td><td>なし（新規登録の12か月後）</td><td>'+(+F().addYm(a.from,6).slice(5))+'月</td></tr>';});
     return h+'</table>';}
   function vehBrand(V,ym,all){
     const f=F(), s={BT:{lease:0,ins:0},HDM:{lease:0,ins:0}}, k0=Object.keys(V.K).sort()[0];
     bpFleet(V,ym).forEach(v=>{const b=brOf(v), a=all||f.isAct(V,ym,v.code);   // PL（vehCost）と同じ isAct。前は actOf（前の月の未稼働を引き継ぐ）で、PLと食い違うと目標の保険料を二重に数えていた（2026-12-27 P0000055665 の月12,000円）
       if(!k0||ym<k0)return;
-      const fa=a?null:f.firstAct(V,v.code), got=a||(fa&&fa<=ym);if(got)s[b].lease+=f.leaseAt(v,ym);
+      const fa=a?null:f.firstAct(V,v.code), got=a||(fa&&fa<=ym);if(got)s[b].lease+=all?leasePlan(V,v,ym).v:f.leaseAt(v,ym);
       const ins=all?insPlan(V,v).v:f.costParts(v).ins;if(b==="HDM"){if(all||f.insOn(v,ym,got))s[b].ins+=ins;}else if(a)s[b].ins+=ins;});   // 目標（all）は保険期間が切れた後も同じ額で続ける前提（更新後の額は未確認）
     return s;
   }
@@ -180,7 +187,7 @@ window.BP=(function(){
         if(td)pm.forEach(y=>{const d=(+y.slice(0,4)*12+ +y.slice(5))-(+td.slice(0,4)*12+ +td.slice(5));if(((d%6)+6)%6===0&&!sm.has(y)){((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).t++;(MTc[y]=MTc[y]||[]).push({code:v.code,k,s:0});}});});
     }catch(e){console.warn("[BP] 車検・点検",e&&e.message);}
     const AUD=bpFleet(P.V,fm).map(v=>{const sh=[],tk=[];Object.keys(MTc).sort().forEach(y=>MTc[y].forEach(x=>{if(x.code===v.code)(x.s?sh:tk).push(y);}));
-      return {code:v.code,name:v.name||'',k:brOf(v)+'|'+String(v.type||''),ins:insPlan(P.V,v),sh,tk,skip:MTskip.indexOf(v.code)>=0,na:MTna.indexOf(v.code)>=0};});
+      return {code:v.code,name:v.name||'',k:brOf(v)+'|'+String(v.type||''),ins:insPlan(P.V,v),ls:leasePlan(P.V,v,fm),sh,tk,skip:MTskip.indexOf(v.code)>=0,na:MTna.indexOf(v.code)>=0};});
     const B={c:{},fee:{},fm,MT,MTna,MTover,MTc,MTskip,AUD}, keys={};
     bm.forEach(m=>Object.keys(A[m].c).forEach(k=>keys[k]=1));Object.keys(FL).forEach(k=>keys[k]=1);
     Object.keys(keys).sort(clsSort).forEach(k=>{
@@ -201,7 +208,7 @@ window.BP=(function(){
     bpFleet(P.V,fm).forEach(v=>{const k=brOf(v)+"|"+String(v.type||"");(CARS[k]=CARS[k]||[]).push(v);});
     Object.keys(B.c).forEach(k=>{const L=CARS[k]||[], br=k.split("|")[0], BL=[].concat(...Object.keys(CARS).filter(x=>x.indexOf(br+"|")===0).map(x=>CARS[x]));
       const src=L.length?L:BL, ins=src.map(v=>F().costParts(v).ins).filter(x=>x>0);
-      B.c[k].cars=L.length; B.c[k].carsSrc=L.length?"class":"brand"; B.c[k].leaseOf=m=>src.length?src.reduce((t,v)=>t+F().leaseAt(v,m),0)/src.length:0;
+      B.c[k].cars=L.length; B.c[k].carsSrc=L.length?"class":"brand"; B.c[k].leaseOf=m=>src.length?src.reduce((t,v)=>t+leasePlan(P.V,v,m).v,0)/src.length:0;   // 0円の車は仮置き（leasePlan）で数える
       B.c[k].leaseNow=B.c[k].leaseOf(lb); B.c[k].ins=ins.length?ins.reduce((a,b)=>a+b,0)/ins.length:0; B.c[k].insN=ins.length;});
     // 支払手数料の率（ブランドの直接利益用）：支出の基準の月の OTA手数料÷予約のブランドの売上
     const fx=A[BP_CFG.fixedFrom];BR.forEach(([k])=>{B.fee[k]=fx&&fx.bs[k]?fx.br[k].fee/fx.bs[k]:FEE[k]*0.6;});
@@ -289,7 +296,11 @@ window.BP=(function(){
         G[g][ac]={i,e};});});
       Object.keys(Sm.G).forEach(g=>{if(g==="acct"||g==="man")return;Object.keys(Sm.G[g]).forEach(ac=>{if(VEH.has(ac)&&!(G[g]&&G[g][ac])){(G[g]=G[g]||{})[ac]={i:Sm.G[g][ac].i,e:Sm.G[g][ac].e};}});});
       const addAc=(ac,i,e,g0)=>{if(!i&&!e)return;let g=Object.keys(G).find(g=>g!=="acct"&&g!=="man"&&G[g][ac]);if(!g){g=g0;(G[g]=G[g]||{})[ac]={i:0,e:0};}G[g][ac]={i:G[g][ac].i+i,e:G[g][ac].e+e};};
-      {let si=0,ti=0;const mt=B.MT&&B.MT[m]||{};Object.keys(mt).forEach(k=>{const c=B.c[k], f=c&&c.n0?par(k,m).n/c.n0:1;si+=mt[k].s*f*(BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost);ti+=mt[k].t*f*BP_CFG.tenkenCost;});
+      {let si=0,ti=0;const mt=B.MT&&B.MT[m]||{}, scost=k=>BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost;
+        // 台数を画面で変えた分だけ割合で増減（2027年に増やす車は下で別に数える）
+        Object.keys(mt).forEach(k=>{const c=B.c[k], f=c&&c.n0?(par(k,m).n-addN(k,m))/c.n0:1;si+=mt[k].s*f*scost(k);ti+=mt[k].t*f*BP_CFG.tenkenCost;});
+        // 2027年に増やす車（オーナー 2026-12-27「はい」）：新しく登録するので最初の車検は登録の12か月後、半年点検は登録から6か月ごと（車検の月は除く）
+        BP_CFG.addCars.forEach(a=>{if(m<=a.from)return;const d=(+m.slice(0,4)*12+ +m.slice(5))-(+a.from.slice(0,4)*12+ +a.from.slice(5)), n=+a.n||0;if(d%12===0)si+=n*scost(a.k);else if(d%6===0)ti+=n*BP_CFG.tenkenCost;});
         addAc("車検",si,si/TX,"acct");addAc("点検",ti,ti/TX,"acct");}
       addAc("リース料",(dv.BT.l+dv.HDM.l)*TX,dv.BT.l+dv.HDM.l,"veh");addAc("保険料",dv.BT.i,dv.BT.i,"veh");addAc("業務委託費（HDM保険料分）",dv.HDM.i,dv.HDM.i,"itaku");
       const T={i:0,e:0};Object.keys(G).forEach(g=>Object.keys(G[g]).forEach(ac=>{T.i+=G[g][ac].i;T.e+=G[g][ac].e;}));
