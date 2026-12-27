@@ -192,6 +192,8 @@ window.BP=(function(){
         sm.forEach(y=>{((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).s++;(MTc[y]=MTc[y]||[]).push({code:v.code,k,s:1});});
         if(td)pm.forEach(y=>{const d=(+y.slice(0,4)*12+ +y.slice(5))-(+td.slice(0,4)*12+ +td.slice(5));if(((d%6)+6)%6===0&&!sm.has(y)){((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).t++;(MTc[y]=MTc[y]||[]).push({code:v.code,k,s:0});}});});
     }catch(e){console.warn("[BP] 車検・点検",e&&e.message);}
+    // 電話予約の二重計上（会計の予約外売上「現地決済(電話予約)」＝同じ予約の金額をもう一度足している）。店舗KPI・PLは変えず、「計画と実績」の実績だけ除く（2026-12-27 確認、修正はオーナー判断待ち）
+    const DUP={};try{const {data:dd}=await sb.from("bt_accounting").select("date,amount,memo").eq("type","extra_sales").like("memo","現地決済(電話予約)%");(dd||[]).forEach(x=>{const y=String(x.date||"").slice(0,7);if(y)DUP[y]=(DUP[y]||0)+(+x.amount||0);});}catch(e){console.warn("[BP] 二重計上",e&&e.message);}
     const AUD=bpFleet(P.V,fm).map(v=>{const sh=[],tk=[];Object.keys(MTc).sort().forEach(y=>MTc[y].forEach(x=>{if(x.code===v.code)(x.s?sh:tk).push(y);}));
       return {code:v.code,name:v.name||'',k:brOf(v)+'|'+String(v.type||''),ins:insPlan(P.V,v),ls:leasePlan(P.V,v,fm),sh,tk,skip:MTskip.indexOf(v.code)>=0,na:MTna.indexOf(v.code)>=0};});
     const B={c:{},fee:{},fm,MT,MTna,MTover,MTc,MTskip,AUD}, keys={};
@@ -222,7 +224,7 @@ window.BP=(function(){
     B.oc=bm.reduce((s,m)=>{const t=+(A[m].mt&&A[m].mt.tot_c)||0, c=Object.values(A[m].c).reduce((u,x)=>u+(x.c||0),0);return s+Math.max(0,t-c);},0)/bm.length;   // クラスに入らない予約（未配車）の件数の月平均
     {const fm0=A[BP_CFG.floorFrom], u=fm0?fm0.br:null, rd=u?u.BT.rd+u.HDM.rd:0, ad=u?u.BT.ad+u.HDM.ad:0;B.floor={occ:BP_CFG.occFloor!=null?BP_CFG.occFloor:(ad?rd/ad:0),rpb:BP_CFG.rpbFloor};}
     const fr=R[BP_CFG.fixedFrom]; const feeRate=fr&&fr.inc["売上高"]?(fr.inc["支払手数料"]||0)/fr.inc["売上高"]:0;
-    return {P,M,cur,R,A,B,feeRate};
+    return {P,M,cur,R,A,B,feeRate,DUP};
   }
   // 入力を反映したクラスの値
   const addN=(k,m)=>m?BP_CFG.addCars.reduce((t,a)=>t+(a.k===k&&m>=a.from?+a.n||0:0),0):0;
@@ -504,7 +506,7 @@ window.BP=(function(){
   // 中のタブ（オーナー 2026-12-27「みづらい ベースフォーマと違うだろ」「試算などは別タブで」「事業計画はシンプルベースフォーマット」）
   //   plan＝本部の資金繰りページのPLと同じ形（月が横・過去は実績・今月から目標・合計・構成比）、sim＝試算（クラス別の目標入力・目標/実績/差異・15%・提案・レビュー・車検点検）
   let SUB=(()=>{try{return localStorage.getItem("bt_bp_sub")||"plan";}catch(e){return "plan";}})();
-  const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["msum","内訳サマリ"],["mix","売上の内訳"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
+  const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["track","計画と実績"],["msum","内訳サマリ"],["mix","売上の内訳"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
   const bindSub=body=>body.querySelectorAll("#bpSub button").forEach(b=>b.onclick=()=>{SUB=b.dataset.s;try{localStorage.setItem("bt_bp_sub",SUB);}catch(e){}render();});
   // 上の操作とまとめを1行に（オーナー 2026-12-27「ここ大きすぎで邪魔」「画面に合わせて全体を」「できるだけ1画面に収めて」）。4つのタブで同じ形
   function topBar(extra){
@@ -522,7 +524,41 @@ window.BP=(function(){
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
     const r=$("bpReload");if(r)r.onclick=()=>show();
   }
-  function render(){if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else if(SUB==="msum")renderPlan(true,true);else renderSim();}
+  // 計画と実績（オーナー 2026-12-27「実績を追えるタブを追加 計画 実績 差異 を１画面で」）：月が横。計画＝事業計画と同じ（4台／8台の切り替えに従う）。
+  //   終わった月＝実績と差異。今月と先の月＝今入っている予約（途中）と計画に対する進み具合（差額は出さない）。実績から電話予約の二重計上を除く
+  function renderTrack(){
+    const body=$("finBP"); if(!body||!D)return;
+    const {M,cur}=D, tv=TAXV, ex=v=>tv==="inc"?v:v/TX, DUP=D.DUP||{};
+    const aa=o=>o.b['BT|AA']||{rd:0,ad:0,n:0};
+    const C=M.map(m=>{const p=monthRow(m,true), a=D.A[m], st=m<cur?'done':(m===cur?'now':'fut'), mt=(a&&a.mt)||{}, dp=DUP[m]||0;
+      const pl={s:ex(p.pl.inc["売上高"]||0),pf:ex(p.pl.inc["営業利益"]||0),n:p.b.ALL.n,o1:p.b.ALL.ad?p.b.ALL.rd/p.b.ALL.ad:0,o2:(p.b.ALL.ad-aa(p).ad)?(p.b.ALL.rd-aa(p).rd)/(p.b.ALL.ad-aa(p).ad):0,c:p.ct||0};
+      pl.r=pl.c?pl.s/pl.c:0;pl.m=pl.s?pl.pf/pl.s:0;
+      let ac=null;if(a&&a.mt){const o=monthRow(m,false), s=(+mt.tot_r||0)-dp, c=+mt.tot_c||0;
+        ac={s:ex(s),pf:st==='done'?ex((o.pl.inc["営業利益"]||0)-dp):null,n:o.b.ALL.n,o1:o.b.ALL.ad?o.b.ALL.rd/o.b.ALL.ad:0,o2:(o.b.ALL.ad-aa(o).ad)?(o.b.ALL.rd-aa(o).rd)/(o.b.ALL.ad-aa(o).ad):0,c,dp:ex(dp)};
+        ac.r=c?ac.s/c:0;ac.m=ac.pf!=null&&ac.s?ac.pf/ac.s:null;if(st!=='done')ac.n=pl.n;}
+      return {m,st,pl,ac};});
+    const yen=v=>num(Math.round(v)), sg=v=>(v>0?'+':v<0?'−':'')+num(Math.abs(Math.round(v)));
+    const pp=v=>(v*100).toFixed(1)+'%', pt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v*100).toFixed(1)+'pt';
+    // kind: y=円（合計あり） r=率 n=台 c=件（合計あり） p=予約単価
+    const MET=[["売上高","s","y"],["営業利益","pf","y"],["利益率","m","r"],["運用台数","n","n"],["稼働率（AA含む）","o1","r"],["稼働率（AA除く）","o2","r"],["予約件数","c","c"],["予約単価","r","p"]];
+    const fmt=(k,v)=>v==null?'–':k==="r"?pp(v):k==="n"?num(v)+'台':k==="c"?num(Math.round(v))+'件':yen(v);
+    const df=(k,a,p)=>k==="r"?pt(a-p):k==="n"?(a-p?sg(a-p)+'台':'±0'):k==="c"?sg(a-p)+'件':sg(a-p);
+    const tot=(f,k,src,only)=>{const xs=C.filter(x=>!only||only(x));if(k==="y"||k==="c")return xs.reduce((t,x)=>t+((src(x)||{})[f]||0),0);return null;};
+    let h='<thead><tr><th>（'+(tv==="inc"?'税込':'税抜')+'）</th>'+C.map(x=>'<th class="'+(x.st==='done'?'pa':'')+(x.st==='now'?' now':'')+'">'+mlb(x.m)+'<small>'+(x.st==='done'?'確定':x.st==='now'?'今月・途中':'予約済み')+'</small></th>').join('')+'<th class="tc">合計</th></tr></thead><tbody>';
+    MET.forEach(([lb,f,k])=>{
+      h+='<tr class="b"><th>'+lb+'<small>　計画</small></th>'+C.map(x=>'<td class="'+(x.st==='done'?'pa':'')+'">'+fmt(k,x.pl[f])+'</td>').join('')+'<td class="tc">'+(k==="y"||k==="c"?fmt(k,tot(f,k,x=>x.pl)):k==="r"&&f==="m"?(()=>{const s=tot("s","y",x=>x.pl),q=tot("pf","y",x=>x.pl);return s?pp(q/s):'–';})():'')+'</td></tr>';
+      h+='<tr><th>　実績<small>（先の月は予約済み）</small></th>'+C.map(x=>{const v=x.ac?x.ac[f]:null;const show=x.ac&&!(f==="n"&&x.st!=='done');return '<td class="'+(x.st==='done'?'pa':'bp-tk-f')+'">'+(show?fmt(k,v):'–')+'</td>';}).join('')+'<td class="tc">'+((k==="y"||k==="c")&&f!=="pf"?fmt(k,tot(f,k,x=>x.ac)):'')+'</td></tr>';
+      h+='<tr class="s bp-tk-d"><th>　差異<small>（先の月は計画に対する進み）</small></th>'+C.map(x=>{const a=x.ac&&x.ac[f], p=x.pl[f];let t='–',c='';
+        if(x.ac&&a!=null&&p!=null){if(x.st==='done'){t=df(k,a,p);c=(k==="r"||k==="n"?a-p:a-p)<0?'neg':'pos';}else if((k==="y"||k==="c")&&p){t=Math.round(a/p*100)+'%';c='bp-tk-f';}}
+        return '<td class="'+c+'">'+t+'</td>';}).join('')+'<td class="tc"></td></tr>';});
+    h+='</tbody>';
+    const dpT=Object.keys(D.DUP||{}).filter(m=>m>=M[0]).reduce((t,m)=>t+D.DUP[m],0);
+    body.innerHTML=subBar()+topBar()
+      +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl bp-tk">'+h+'</table></div>'
+      +'<div class="bp-foot">計画＝「事業計画」と同じ数字（上の 4台追加／8台追加 に従う）。全体の数字です。終わった月は実績と差異（実績−計画）。今月と先の月は、今入っている予約の数字（途中）と、計画に対する進み具合（予約済み÷計画）で、差額は出しません。営業利益は終わった月だけ。実績の売上高は店舗KPIと同じ数え方（返却月・予約＋予約外）から、会計の予約外売上「現地決済(電話予約)」（同じ予約の金額を二重に数えている分）を除いています。そのため店舗KPI・PLの売上高より、この分だけ小さくなります'+(dpT?'（この期間 '+yen(ex(dpT))+'）':'')+'。</div>';
+    bindSub(body);bindTop(body);
+  }
+  function render(){if(SUB==="track")renderTrack();else if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else if(SUB==="msum")renderPlan(true,true);else renderSim();}
   // 内訳サマリ（オーナー 2026-12-27「内訳のサマリを新規タブで追加」→同日「それぞれの合計とグロスだけ」）：renderPlan(true,true)＝ブランド計とグロスだけ、月が横
 
   // mix=true＝売上の内訳（オーナー 2026-12-27「各月の売上の内訳を追加して 車両クラス別で年間追える形で 別タブで そこに 稼働率 単価 など」）：同じ様式でクラスごとに 売上・台数・稼働率・1日単価・1台あたり月売上
