@@ -542,6 +542,8 @@ window.BP=(function(){
         return py?pct(py)+pyMark(o):'–';};
       R.push(['稼働率（全体・AA含む）',bv('ALL',x=>({n:x.rd,d:x.ad})),'rate','b']);R.push(['　前年度実績',occYoy(false),'txt','s']);
       R.push(['稼働率（全体・AA除く）',exAA('ALL'),'rate','b']);R.push(['　前年度実績',occYoy(true),'txt','s']);
+      // 想定予約件数（オーナー 2026-12-27「稼働率の下に 想定予約件数を追加」「計画」）＝予約単価と同じ数え方（売上高÷予約単価＝全体の予約件数、未配車の予約も含む）
+      R.push(['想定予約件数（全体）',o=>o.ct?num(Math.round(o.ct))+'件':'–','txt','b']);R.push(['　前年度実績',o=>{const y=pyOf(o,'ALL');return y?num(y.c)+'件'+pyMark(o):'–';},'txt','s']);
       R.push(['【売上高】',pl("売上高"),'sum','g']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
