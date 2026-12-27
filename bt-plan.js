@@ -180,6 +180,55 @@ window.BP=(function(){
     return h;
   }
 
+  // 目標との差を埋める提案（オーナー 2026-12-27「目標まで乖離してる場合は　単価　稼働率　どちらか具体な数値提案をする仕様に」）
+  //   画面の中だけで計算（実際の販売価格は変えない）。今月＝今日までの実績＋入っている予約と、残りの日数で。先月＝翌月への参考。
+  //   今月は「残りの空き（台数×残り日数×貸出できる割合 と 空いている日数 の小さい方）を目標の稼働率・単価で埋めれば届く」クラスは提案しない（月初に全部「未達」にしない）。
+  const PRICE_CAP=1.5;   // 単価の上げ幅がこれ（実績の1.5倍）を超える案は「現実的でない」として勧めない
+  function propose(m,kind,brs){
+    const t=monthRow(m,true), a=monthRow(m,false), dm=dim(m), today=new Date(), rem=kind==="cur"?Math.max(0,dm-today.getDate()):0;
+    const out=[];
+    Object.keys(D.B.c).filter(k=>brs.some(b=>b[0]===D.B.c[k].br)).forEach(k=>{
+      const T=t.b[k], A=a.b[k]||{n:0,rd:0,ad:0,sales:0,price:0,occ:0}, c=D.B.c[k];if(!T||T.sales<=0)return;
+      const gap=T.sales-A.sales;if(gap<=0)return;
+      const pRef=A.rd?A.price:T.price, ad=A.ad||T.ad;
+      // 残りの空き（今月のみ）
+      const C=kind==="cur"?Math.max(0,Math.min(Math.max(0,ad-A.rd),T.n*c.avail*rem)):0;
+      if(kind==="cur"&&gap<=C*T.occ*pRef)return;   // 残りの空きを目標の稼働率・今の単価で埋めれば届く
+      const r={k,lb:(c.br==="BT"?"BUDDICA ":"HANDYMAN ")+clsLb(k),few:c.few,T,A,gap,rem,C};
+      // 稼働率で埋める（単価は実績のまま）
+      if(kind==="cur"){const x=pRef?gap/pRef:Infinity;r.occ={x,to:ad?(A.rd+Math.min(x,C))/ad:0,ok:x<=C,max:A.sales+C*pRef};}
+      else{const x=pRef?gap/pRef:Infinity, to=ad?(A.rd+x)/ad:9;r.occ={x,to,ok:to<=1,max:pRef*ad};}
+      // 単価で埋める（稼働は目標の稼働率で）
+      if(kind==="cur"){const y=C*T.occ, np=y?gap/y:Infinity;r.pr={y,to:np,ok:y>0&&np<=pRef*PRICE_CAP};}
+      else{const np=A.rd?T.sales/A.rd:Infinity;r.pr={y:A.rd,to:np,ok:A.rd>0&&np<=pRef*PRICE_CAP};}
+      // どちらを勧めるか：目標より低い割合が大きい方（稼働率は 実績÷目標、単価は 実績÷目標）
+      const oR=T.occ?A.occ/T.occ:1, pR=T.price&&A.rd?A.price/T.price:1;
+      let pick=oR<=pR?"occ":"pr";if(!r[pick].ok)pick=r[pick==="occ"?"pr":"occ"].ok?(pick==="occ"?"pr":"occ"):null;
+      r.pick=pick;r.why='稼働率は目標の'+Math.round(oR*100)+'%（'+pct(A.occ)+'／目標'+pct(T.occ)+'）、1日単価は目標の'+Math.round(pR*100)+'%（'+num(A.rd?A.price:0)+'円／目標'+num(T.price)+'円）';
+      out.push(r);});
+    return out.sort((x,y)=>y.gap-x.gap);
+  }
+  function proposeHtml(brs){
+    const cur=D.cur, prev=F().addYm(cur,-1), blocks=[];
+    const one=(m,kind)=>{
+      if(m<BP_CFG.targetFrom)return '<div class="bp-pp-h">'+mlb(m)+'：クラス別の目標がない月なので提案なし（'+mlb(BP_CFG.targetFrom)+'から）</div>';
+      const L=propose(m,kind,brs), rem=kind==="cur"?Math.max(0,dim(m)-new Date().getDate()):0;
+      let h='<div class="bp-pp-h"><b>'+(kind==="cur"?'今月 '+mlb(m)+'（途中・残り'+rem+'日）':'先月 '+mlb(m)+'（終わった月・翌月への参考）')+'</b>'
+        +(kind==="cur"?'　今日までの実績＋入っている予約で比べ、残りの空きを目標どおり埋めれば届くクラスは出していません。':'　実績が目標に届かなかったクラス。')+'</div>';
+      if(!L.length)return h+'<div class="bp-pp-ok">目標に届かない見込みのクラスはありません。</div>';
+      h+='<div class="fn-tw"><table class="fn-t bp-pp"><thead><tr><th>クラス</th><th>目標売上</th><th>実績'+(kind==="cur"?'（予約込み）':'')+'</th><th>差</th><th>おすすめ</th><th>稼働率で埋めるなら</th><th>単価で埋めるなら</th><th>理由</th></tr></thead><tbody>';
+      L.forEach(r=>{
+        const oc=r.occ.ok?('稼働率 '+pct(r.A.occ)+'→<b>'+pct(r.occ.to)+'</b>（あと貸出 '+Math.ceil(r.occ.x)+'日'+(kind==="cur"?'／空き '+Math.floor(r.C)+'日':'')+'）')
+          :('届かない：'+(kind==="cur"?'残りの空き '+Math.floor(r.C)+'日を全部埋めても 最大 '+num(r.occ.max)+'円':'稼働率100%でも 最大 '+num(r.occ.max)+'円'));
+        const pc=r.pr.ok?('1日単価 '+num(r.A.rd?r.A.price:r.T.price)+'円→<b>'+num(r.pr.to)+'円</b>'+(kind==="cur"?'（これからの予約 約'+Math.round(r.pr.y)+'日分）':'（同じ貸出 '+r.A.rd+'日で）'))
+          :(r.pr.y>0&&isFinite(r.pr.to)?'現実的でない：'+num(r.pr.to)+'円（実績の'+(r.pr.to/(r.A.rd?r.A.price:r.T.price)).toFixed(1)+'倍）':'届かない：これからの空きがない');
+        const pk=r.pick==="occ"?'<span class="bp-pk o">稼働率</span>':r.pick==="pr"?'<span class="bp-pk p">単価</span>':'<span class="bp-pk n">この月は届かない</span>';
+        h+='<tr><th>'+esc(r.lb)+(r.few?' <span class="bp-few" title="11・12月の貸出が少なく、数字の振れが大きい">実績少・振れ大</span>':'')+'</th><td>'+num(r.T.sales)+'</td><td>'+num(r.A.sales)+'</td><td class="neg">−'+num(r.gap)+'</td><td>'+pk+'</td>'
+          +'<td class="'+(r.pick==="occ"?'bp-pick':'')+'">'+oc+'</td><td class="'+(r.pick==="pr"?'bp-pick':'')+'">'+pc+'</td><td class="bp-why">'+r.why+'</td></tr>';});
+      return h+'</tbody></table></div>';};
+    return '<div class="bp-pp-w"><div class="bp-set-h"><b>目標との差を埋める提案（稼働率か単価か）</b><span>目標に届かないクラスごとに、稼働率で埋める場合と単価で埋める場合の数字を出し、目標より低い方を勧めます（画面の中の計算で、実際の価格は変えません）。単価で'+PRICE_CAP+'倍を超える案や、空きが足りない案は勧めません。</span></div>'
+      +one(cur,"cur")+one(prev,"prev")+'</div>';
+  }
   let COLS=(()=>{try{return localStorage.getItem("bt_bp_cols")||"3";}catch(e){return "3";}})();
   function render(){
     const body=$("finBP"); if(!body||!D)return;
@@ -273,6 +322,7 @@ window.BP=(function(){
       +'<div class="bp-seg" id="bpCols">'+[["3","目標・実績・差異"],["t","目標"],["a","実績"],["d","差異"]].map(([k,l])=>'<button data-c="'+k+'" class="'+(COLS===k?'on':'')+'">'+l+'</button>').join('')+'</div>'
       +'<button class="btn" id="bpReload">🔄 最新に更新</button></div>'
       +'<div class="bp-cards">'+cards+'</div>'
+      +proposeHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW))
       +inputsHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW),T)
       +'<p class="mobile-table-help">表を横にスワイプすると、月別と合計を確認できます。</p>'
       +'<div class="fn-tw bp-tw"><table class="fn-t fn-m bp-t'+(show3?' bp-3':'')+'">'+h+'</table></div>'
