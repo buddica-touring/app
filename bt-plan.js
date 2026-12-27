@@ -381,34 +381,26 @@ window.BP=(function(){
   let SUB=(()=>{try{return localStorage.getItem("bt_bp_sub")||"plan";}catch(e){return "plan";}})();
   const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["mix","売上の内訳"],["msum","内訳サマリ"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
   const bindSub=body=>body.querySelectorAll("#bpSub button").forEach(b=>b.onclick=()=>{SUB=b.dataset.s;try{localStorage.setItem("bt_bp_sub",SUB);}catch(e){}render();});
-  function render(){if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else if(SUB==="msum")renderMixSum();else renderSim();}
-  // 内訳サマリ（オーナー 2026-12-27「内訳のサマリを新規タブで追加」）：売上の内訳を1枚に。クラスごとに1行で年間の 売上・構成比・台数・稼働率・1日単価・1台あたり月売上、ブランド計と全体。数字は「売上の内訳」と同じ月の値の合計
-  function renderMixSum(){
-    const body=$("finBP"); if(!body||!D)return;
-    const {M,cur}=D, tv=TAXV, ex=v=>tv==="inc"?v:v/TX;
-    const P=M.map(m=>m<cur?monthRow(m,false):monthRow(m,true)), nA=M.filter(m=>m<cur).length;
-    const agg=k=>{let s=0,n=0,rd=0,ad=0,mx=-1,mn=Infinity,mxm='',mnm='';P.forEach((o,i)=>{const x=o.b&&o.b[k];if(!x)return;s+=x.sales;n+=x.n;rd+=x.rd;ad+=x.ad;if(x.sales>mx){mx=x.sales;mxm=M[i];}if(x.sales<mn){mn=x.sales;mnm=M[i];}});return {s,n:n/P.length,rd,ad,pc:n?s/n:0,pr:rd?s/rd:0,occ:ad?rd/ad:0,mx,mxm,mn,mnm};};
-    const S=P.reduce((t,o)=>t+o.pl.inc["売上高"],0);
-    const row=(k,lb,st)=>{const a=agg(k);return '<tr class="'+st+'"><th>'+lb+'</th><td>'+num(ex(a.s))+'</td><td>'+(S?pct(a.s/S):'')+'</td><td>'+num(ex(a.s/12))+'</td><td>'+(Math.round(a.n*10)/10)+'台</td><td>'+pct(a.occ)+'</td><td>'+num(ex(a.pr))+'</td><td>'+num(ex(a.pc))+'</td><td>'+(a.mxm?mlb(a.mxm)+' '+num(ex(a.mx)):'')+'</td><td>'+(a.mnm?mlb(a.mnm)+' '+num(ex(a.mn)):'')+'</td></tr>';};
-    const ks=Object.keys(D.B.c).sort(clsSort);
-    let h='<thead><tr><th>（'+(tv==="inc"?'税込':'税抜')+'）'+mlb(M[0])+'〜'+mlb(M[M.length-1])+'</th><th>売上（年間）</th><th>構成比</th><th>月平均売上</th><th>台数</th><th>稼働率</th><th>1日単価</th><th>1台あたり<br>月売上</th><th>売上が一番多い月</th><th>一番少ない月</th></tr></thead><tbody>';
-    BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{ks.filter(k=>D.B.c[k].br===b).forEach(k=>{h+=row(k,lb+' '+clsLb(k),'s');});h+=row(b,'【'+lb+' 計】','t');});
-    if(VIEW==="all"){h+=row('ALL','【BUDDICA＋HANDYMAN】','g');const ot=P.reduce((t,o)=>t+(o.other||0),0);
-      h+='<tr class="b"><th>未配車・予約外売上</th><td>'+num(ex(ot))+'</td><td>'+(S?pct(ot/S):'')+'</td><td>'+num(ex(ot/12))+'</td><td colspan="6"></td></tr>';
-      h+='<tr class="g"><th>【売上高】（事業計画の売上高と同じ）</th><td>'+num(ex(S))+'</td><td>100.0%</td><td>'+num(ex(S/12))+'</td><td colspan="6"></td></tr>';}
-    h+='</tbody>';
-    body.innerHTML=subBar()
-      +'<div class="fn-bar"><div class="bp-seg" id="bpTax"><button data-t="inc" class="'+(tv==="inc"?'on':'')+'">税込</button><button data-t="ex" class="'+(tv==="ex"?'on':'')+'">税抜</button></div><button class="btn" id="bpReload">🔄 最新に更新</button></div>'
-      +'<div class="bp-seg bp-vw" id="bpView"><button data-v="all" class="'+(VIEW==="all"?'on':'')+'">全体</button>'+BR.map(([k,lb])=>'<button data-v="'+k+'" class="'+(VIEW===k?'on':'')+'">'+lb+'</button>').join('')+'</div>'
-      +'<div class="fn-tw"><table class="fn-t bp-pl bp-ms">'+h+'</table></div>'
-      +'<div class="bp-foot">「売上の内訳」タブの月ごとの値を年間にまとめたもの（'+(nA?M.filter(m=>m<cur).map(mlb).join('・')+'は実績、ほかは目標':'全部の月が目標')+'）。台数＝12か月の平均、稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷（台数×月数）。根拠は「売上の内訳」の右端の列。</div>';
-    bindSub(body);
+  // 上の操作とまとめを1行に（オーナー 2026-12-27「ここ大きすぎで邪魔」「画面に合わせて全体を」「できるだけ1画面に収めて」）。4つのタブで同じ形
+  function topBar(extra){
+    const tv=TAXV, ex=v=>tv==="inc"?v:v/TX, P=D.M.map(m=>m<D.cur?monthRow(m,false):monthRow(m,true));
+    const S=P.reduce((t,o)=>t+(o.pl[tv]["売上高"]||0),0), C=P.reduce((t,o)=>t+(o.pl[tv]["支出合計"]||0),0), PF=S-C, mg=S?PF/S:0;
+    const bs=k=>P.reduce((t,o)=>t+(o.b[k]?ex(o.b[k].sales):0),0), ot=P.reduce((t,o)=>t+ex(o.other||0),0), n=k=>P[P.length-1].b[k]?P[P.length-1].b[k].n:0;
+    const seg=(id,a,cur,attr)=>'<span class="bp-seg" id="'+id+'">'+a.map(([k,l])=>'<button '+attr+'="'+k+'" class="'+(cur===k?'on':'')+'">'+l+'</button>').join('')+'</span>';
+    return '<div class="bp-top">'+seg('bpTax',[["inc","税込"],["ex","税抜"]],tv,'data-t')+seg('bpView',[["all","全体"]].concat(BR.map(([k,lb])=>[k,lb])),VIEW,'data-v')+(extra||'')+'<button class="btn" id="bpReload" title="最新に更新">🔄</button>'
+      +'<span class="bp-line">'+mlb(D.M[0])+'〜'+mlb(D.M[D.M.length-1])+'・'+(tv==="inc"?'税込':'税抜')+'　営業利益 <b class="'+(PF<0?'neg':'')+'">'+num(PF)+'</b>（<b class="'+(mg<BP_CFG.marginTarget?'neg':'')+'">'+pct(mg)+'</b>・目標'+(BP_CFG.marginTarget*100)+'%）'
+      +'　売上 <b>'+num(S)+'</b>＝BUDDICA '+num(bs('BT'))+'（'+n('BT')+'台）＋HANDYMAN '+num(bs('HDM'))+'（'+n('HDM')+'台）＋未配車など '+num(ot)+'　費用 <b>'+num(C)+'</b></span></div>';
+  }
+  function bindTop(body){
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
-    $("bpReload").onclick=()=>show();
+    const r=$("bpReload");if(r)r.onclick=()=>show();
   }
+  function render(){if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else if(SUB==="msum")renderPlan(true,true);else renderSim();}
+  // 内訳サマリ（オーナー 2026-12-27「内訳のサマリを新規タブで追加」→同日「それぞれの合計とグロスだけ」）：renderPlan(true,true)＝ブランド計とグロスだけ、月が横
+
   // mix=true＝売上の内訳（オーナー 2026-12-27「各月の売上の内訳を追加して 車両クラス別で年間追える形で 別タブで そこに 稼働率 単価 など」）：同じ様式でクラスごとに 売上・台数・稼働率・1日単価・1台あたり月売上
-  function renderPlan(mix){
+  function renderPlan(mix,sumOnly){
     const body=$("finBP"); if(!body||!D)return;
     const {M,cur}=D, tv=TAXV, ex=v=>tv==="inc"?v:v/TX, fy=M[0], ly=M[M.length-1];
     const P=M.map(m=>{const o=m<cur?monthRow(m,false):monthRow(m,true);o.m=m;return o;}), isA=M.map(m=>m<cur);
@@ -423,13 +415,13 @@ window.BP=(function(){
         o:x.occ!=null?'<b class="in">入力 '+pct(p.occ)+'</b>（実績 '+pct(c.occ0)+'）':c.noAct?'実績なし→同じブランドの平均 '+pct(c.occ0)+'（仮置き）':bm+'の実績 '+pct(c.occ0)+'（貸出 '+c.rd+'日÷貸出できた '+c.ad+'日）'+(c.few?'・貸出30日未満でぶれが大きい':''),
         p:x.price!=null?'<b class="in">入力 '+num(ex(p.price))+'円</b>（実績から '+num(ex(c.price0))+'円）×月の倍率':c.noAct?'実績なし→同じブランドの平均 '+num(ex(c.price0))+'円（仮置き）×月の倍率':bm+'の実績 '+num(ex(c.price))+'円（売上 '+num(ex(c.sales))+'÷貸出 '+c.rd+'日）を山谷で割り戻した年平均 '+num(ex(c.price0))+'円×月の倍率'};};
     const kpi=(k,title,st)=>{const e=ev(k);R.push([title,bv(k,x=>ex(x.sales)),'sum',st,e.t]);R.push(['台数',bv(k,x=>x.n),'avg','s',e.n]);R.push(['稼働率',bv(k,x=>({n:x.rd,d:x.ad})),'rate','s',e.o]);
-      R.push(['1日単価',bv(k,x=>({n:ex(x.sales),d:x.rd})),'price','s',e.p]);R.push(['1台あたり月売上',bv(k,x=>({n:ex(x.sales),d:x.n})),'price','s']);};
+      R.push(['1日単価',bv(k,x=>({n:ex(x.sales),d:x.rd})),'price','s',e.p]);R.push(['予約単価',bv(k,x=>({n:ex(x.sales),d:x.c})),'price','s']);R.push(['1台あたり月売上',bv(k,x=>({n:ex(x.sales),d:x.n})),'price','s']);};
     if(mix){
       const ks=Object.keys(D.B.c).sort(clsSort);
-      BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{ks.filter(k=>D.B.c[k].br===b).forEach(k=>kpi(k,lb+' '+clsLb(k),'b'));kpi(b,'【'+lb+' 計】','t');});
+      BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{if(!sumOnly)ks.filter(k=>D.B.c[k].br===b).forEach(k=>kpi(k,lb+' '+clsLb(k),'b'));kpi(b,'【'+lb+' 計】','t');});
       if(VIEW==="all"){kpi('ALL','【BUDDICA＋HANDYMAN】','g');R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','b',BP_CFG.base.map(mlb).join('・')+'の平均（月 '+num(ex(D.B.other))+'円）。クラスに分けられない未配車の予約・予約外売上・売上枠']);R.push(['【売上高】（事業計画の売上高と同じ）',pl("売上高"),'sum','g']);}
-      R.push(['稼働率の月の倍率',o=>({n:o.m>=D.cur?oIdx(o.m):1,d:1}),'idx','b','香川県の延べ宿泊者数の11・12月比×'+BP_CFG.occBeta+'（那覇店の2026年2〜12月の実績で、売上の山谷に対して稼働率が動いた割合）。11・12月の稼働率に掛ける。上限100%、予約済みの日数が上回る月は予約に合わせる']);
-      R.push(['月の倍率（1日単価の山谷）',o=>({n:sIdx(o.m||''),d:1}),'idx','b','香川県の延べ宿泊者数（観光庁 宿泊旅行統計、2024・25年平均）×0.52（那覇店の実績で単価が動いた割合）を、高松の実績・予約の単価と貸出日数の重みで混ぜた値（年平均＝1）。詳しくは「試算」の単価のレビュー']);
+      if(!sumOnly){R.push(['稼働率の月の倍率',o=>({n:o.m>=D.cur?oIdx(o.m):1,d:1}),'idx','b','香川県の延べ宿泊者数の11・12月比×'+BP_CFG.occBeta+'（那覇店の2026年2〜12月の実績で、売上の山谷に対して稼働率が動いた割合）。11・12月の稼働率に掛ける。上限100%、予約済みの日数が上回る月は予約に合わせる']);
+      R.push(['月の倍率（1日単価の山谷）',o=>({n:sIdx(o.m||''),d:1}),'idx','b','香川県の延べ宿泊者数（観光庁 宿泊旅行統計、2024・25年平均）×0.52（那覇店の実績で単価が動いた割合）を、高松の実績・予約の単価と貸出日数の重みで混ぜた値（年平均＝1）。詳しくは「試算」の単価のレビュー']);}
     }else if(VIEW==="all"){
       R.push(['運用台数',bv('ALL',x=>x.n),'avg','b']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>x.n),'avg','s']));
@@ -463,20 +455,16 @@ window.BP=(function(){
     const tS=VIEW==="all"?S:sum(bv(VIEW,x=>ex(x.sales)));
     const fmt=(kind,v)=>{if(kind==='idx')return v&&v.n?'×'+v.n.toFixed(2):'';if(kind==='rate'||kind==='price'){if(!v||!v.d)return '';return kind==='rate'?pct(v.n/v.d):num(v.n/v.d);}return kind==='avg'?num(v)+'台':num(v);};
     const tot=(kind,f)=>{if(kind==='idx')return {n:1,d:1};if(kind==='sum')return sum(f);if(kind==='avg')return P.reduce((t,o)=>t+f(o),0)/P.length;const n=P.reduce((t,o)=>t+(f(o).n||0),0),d=P.reduce((t,o)=>t+(f(o).d||0),0);return {n,d};};
-    let h='<thead><tr><th>（'+(tv==="inc"?'税込':'税抜')+'）（単位：円）</th>'+M.map((m,i)=>'<th class="'+(isA[i]?'pa':'')+(m===cur?' now':'')+'">'+(+m.slice(5))+'月<small>'+(isA[i]?'実績':'目標')+'</small></th>').join('')+'<th class="tc">合計</th><th class="tr">構成比</th>'+(mix?'<th class="ev">根拠（目標の数字の出どころ）</th>':'')+'</tr></thead><tbody>';
+    let h='<thead><tr><th>（'+(tv==="inc"?'税込':'税抜')+'）（単位：円）</th>'+M.map((m,i)=>'<th class="'+(isA[i]?'pa':'')+(m===cur?' now':'')+'">'+(+m.slice(5))+'月<small>'+(isA[i]?'実績':'目標')+'</small></th>').join('')+'<th class="tc">合計</th><th class="tr">構成比</th>'+(mix&&!sumOnly?'<th class="ev">根拠（目標の数字の出どころ）</th>':'')+'</tr></thead><tbody>';
     R.forEach(([lb,f,kind,st,evs])=>{const t=tot(kind,f);
       h+='<tr class="'+st+'"><th>'+lb+'</th>'+P.map((o,i)=>{const v=f(o);const neg=kind==='sum'&&v<0;return '<td class="'+(isA[i]?'pa':'')+(neg?' neg':'')+'">'+fmt(kind,v)+'</td>';}).join('')
-        +'<td class="tc'+(kind==='sum'&&t<0?' neg':'')+'">'+fmt(kind,t)+'</td><td class="tr">'+(kind==='sum'&&st!=='s'&&tS?pct(t/tS):'')+'</td>'+(mix?'<td class="ev">'+(evs||'')+'</td>':'')+'</tr>';});
+        +'<td class="tc'+(kind==='sum'&&t<0?' neg':'')+'">'+fmt(kind,t)+'</td><td class="tr">'+(kind==='sum'&&st!=='s'&&tS?pct(t/tS):'')+'</td>'+(mix&&!sumOnly?'<td class="ev">'+(evs||'')+'</td>':'')+'</tr>';});
     h+='</tbody>';
     const kv=(l,v,c)=>'<span class="kv"><small>'+l+'</small><b class="'+(c||'')+'">'+v+'</b></span>';
     const mg=S?PF/S:0;
-    body.innerHTML=subBar()
-      +'<div class="fn-bar"><div class="bp-seg" id="bpTax"><button data-t="inc" class="'+(tv==="inc"?'on':'')+'">税込</button><button data-t="ex" class="'+(tv==="ex"?'on':'')+'">税抜</button></div><button class="btn" id="bpReload">🔄 最新に更新</button></div>'
-      +'<div class="bp-sum">'+kv('期の営業利益 <em>'+(+fy.slice(5))+'月〜'+(+ly.slice(5))+'月・'+(tv==="inc"?'税込':'税抜')+'</em>',num(PF),PF<0?'neg':'')+kv('売上',num(S))+kv('費用',num(-C),'neg')+kv('営業利益率',pct(mg)+'<small>（目標 '+(BP_CFG.marginTarget*100)+'%）</small>',mg<BP_CFG.marginTarget?'neg':'')
-        +BR.map(([k,lb])=>kv(lb,num(sum(bv(k,x=>ex(x.sales))))+'<small>（'+num(P[P.length-1].b[k].n)+'台）</small>')).join('')+'</div>'
-      +'<div class="bp-seg bp-vw" id="bpView"><button data-v="all" class="'+(VIEW==="all"?'on':'')+'">全体</button>'+BR.map(([k,lb])=>'<button data-v="'+k+'" class="'+(VIEW===k?'on':'')+'">'+lb+'</button>').join('')+'</div>'
-      +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl">'+h+'</table></div>'
-      +'<div class="bp-foot">'+(mix?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.base.map(mlb).join('・')+'の実績）。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
+    body.innerHTML=subBar()+topBar()
+      +'<div class="fn-tw bp-tw"><table class="fn-t bp-pl'+(mix&&!sumOnly?' bp-mx':'')+'">'+h+'</table></div>'
+      +'<div class="bp-foot">'+(sumOnly?'ブランド計とグロス（全体）だけ。クラス別は「売上の内訳」。':'')+(mix&&!sumOnly?'クラス＝車のブランド×クラス（店舗KPIのクラス別と同じ）。稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷台数。合計の列は年間（台数は平均、率・単価は年間の合計どうしで割った値）。':'予約単価＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別と同じ数え方・未配車は除く）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（クラスごとに'+BP_CFG.base.map(mlb).join('・')+'の実績）。')+(M.some(m=>m<cur)?M.filter(m=>m<cur).map(mlb).join('・')+'＝実績（PL・店舗KPIと同じ）、'+mlb(M.find(m=>m>=cur))+'〜＝':'全部の月が')+'目標（台数×稼働率×1日単価×月の山谷、支出は支出タブの科目で'+mlb(BP_CFG.fixedFrom)+'の額'+ovTxt()+'＋売上連動の手数料＋車検・半年点検）。目標の中身・入力・利益率15%の案は「試算」タブ。</div>';
     bindSub(body);
     body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
     body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
@@ -571,11 +559,7 @@ window.BP=(function(){
     const lbV=VIEW==="all"?"":BR.find(x=>x[0]===VIEW)[1]+" ";
     const cards=card(lbV+'売上',sf)+card(VIEW==="all"?'営業利益':lbV+'直接利益',pf);
     const bm=BP_CFG.base.map(mlb).join('・');
-    body.innerHTML=subBar()+'<div class="fn-bar"><div class="bp-seg" id="bpTax"><button data-t="inc" class="'+(tv==="inc"?'on':'')+'">税込</button><button data-t="ex" class="'+(tv==="ex"?'on':'')+'">税抜</button></div>'
-      +'<div class="bp-seg" id="bpView"><button data-v="all" class="'+(VIEW==="all"?'on':'')+'">全体</button>'+BR.map(([k,lb])=>'<button data-v="'+k+'" class="'+(VIEW===k?'on':'')+'">'+lb+'</button>').join('')+'</div>'
-      +'<div class="bp-seg" id="bpCols">'+[["3","目標・実績・差異"],["t","目標"],["a","実績"],["d","差異"]].map(([k,l])=>'<button data-c="'+k+'" class="'+(COLS===k?'on':'')+'">'+l+'</button>').join('')+'</div>'
-      +'<button class="btn" id="bpReload">🔄 最新に更新</button></div>'
-      +'<div class="bp-cards">'+cards+'</div>'
+    body.innerHTML=subBar()+topBar('<span class="bp-seg" id="bpCols">'+[["3","目標・実績・差異"],["t","目標"],["a","実績"],["d","差異"]].map(([k,l])=>'<button data-c="'+k+'" class="'+(COLS===k?'on':'')+'">'+l+'</button>').join('')+'</span>')
       +(VIEW==="all"?marginHtml():'')
       +proposeHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW))
       +reviewHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW),ex)
