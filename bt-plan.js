@@ -370,9 +370,34 @@ window.BP=(function(){
   // 中のタブ（オーナー 2026-12-27「みづらい ベースフォーマと違うだろ」「試算などは別タブで」「事業計画はシンプルベースフォーマット」）
   //   plan＝本部の資金繰りページのPLと同じ形（月が横・過去は実績・今月から目標・合計・構成比）、sim＝試算（クラス別の目標入力・目標/実績/差異・15%・提案・レビュー・車検点検）
   let SUB=(()=>{try{return localStorage.getItem("bt_bp_sub")||"plan";}catch(e){return "plan";}})();
-  const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["mix","売上の内訳"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
+  const subBar=()=>'<div class="bp-sub" id="bpSub">'+[["plan","事業計画"],["mix","売上の内訳"],["msum","内訳サマリ"],["sim","試算"]].map(([k,l])=>'<button data-s="'+k+'" class="'+(SUB===k?'on':'')+'">'+l+'</button>').join('')+'</div>';
   const bindSub=body=>body.querySelectorAll("#bpSub button").forEach(b=>b.onclick=()=>{SUB=b.dataset.s;try{localStorage.setItem("bt_bp_sub",SUB);}catch(e){}render();});
-  function render(){if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else renderSim();}
+  function render(){if(SUB==="plan")renderPlan();else if(SUB==="mix")renderPlan(true);else if(SUB==="msum")renderMixSum();else renderSim();}
+  // 内訳サマリ（オーナー 2026-12-27「内訳のサマリを新規タブで追加」）：売上の内訳を1枚に。クラスごとに1行で年間の 売上・構成比・台数・稼働率・1日単価・1台あたり月売上、ブランド計と全体。数字は「売上の内訳」と同じ月の値の合計
+  function renderMixSum(){
+    const body=$("finBP"); if(!body||!D)return;
+    const {M,cur}=D, tv=TAXV, ex=v=>tv==="inc"?v:v/TX;
+    const P=M.map(m=>m<cur?monthRow(m,false):monthRow(m,true)), nA=M.filter(m=>m<cur).length;
+    const agg=k=>{let s=0,n=0,rd=0,ad=0,mx=-1,mn=Infinity,mxm='',mnm='';P.forEach((o,i)=>{const x=o.b&&o.b[k];if(!x)return;s+=x.sales;n+=x.n;rd+=x.rd;ad+=x.ad;if(x.sales>mx){mx=x.sales;mxm=M[i];}if(x.sales<mn){mn=x.sales;mnm=M[i];}});return {s,n:n/P.length,rd,ad,pc:n?s/n:0,pr:rd?s/rd:0,occ:ad?rd/ad:0,mx,mxm,mn,mnm};};
+    const S=P.reduce((t,o)=>t+o.pl.inc["売上高"],0);
+    const row=(k,lb,st)=>{const a=agg(k);return '<tr class="'+st+'"><th>'+lb+'</th><td>'+num(ex(a.s))+'</td><td>'+(S?pct(a.s/S):'')+'</td><td>'+num(ex(a.s/12))+'</td><td>'+(Math.round(a.n*10)/10)+'台</td><td>'+pct(a.occ)+'</td><td>'+num(ex(a.pr))+'</td><td>'+num(ex(a.pc))+'</td><td>'+(a.mxm?mlb(a.mxm)+' '+num(ex(a.mx)):'')+'</td><td>'+(a.mnm?mlb(a.mnm)+' '+num(ex(a.mn)):'')+'</td></tr>';};
+    const ks=Object.keys(D.B.c).sort(clsSort);
+    let h='<thead><tr><th>（'+(tv==="inc"?'税込':'税抜')+'）'+mlb(M[0])+'〜'+mlb(M[M.length-1])+'</th><th>売上（年間）</th><th>構成比</th><th>月平均売上</th><th>台数</th><th>稼働率</th><th>1日単価</th><th>1台あたり<br>月売上</th><th>売上が一番多い月</th><th>一番少ない月</th></tr></thead><tbody>';
+    BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{ks.filter(k=>D.B.c[k].br===b).forEach(k=>{h+=row(k,lb+' '+clsLb(k),'s');});h+=row(b,'【'+lb+' 計】','t');});
+    if(VIEW==="all"){h+=row('ALL','【BUDDICA＋HANDYMAN】','t');const ot=P.reduce((t,o)=>t+(o.other||0),0);
+      h+='<tr class="b"><th>未配車・予約外売上</th><td>'+num(ex(ot))+'</td><td>'+(S?pct(ot/S):'')+'</td><td>'+num(ex(ot/12))+'</td><td colspan="6"></td></tr>';
+      h+='<tr class="t"><th>【売上高】（事業計画の売上高と同じ）</th><td>'+num(ex(S))+'</td><td>100.0%</td><td>'+num(ex(S/12))+'</td><td colspan="6"></td></tr>';}
+    h+='</tbody>';
+    body.innerHTML=subBar()
+      +'<div class="fn-bar"><div class="bp-seg" id="bpTax"><button data-t="inc" class="'+(tv==="inc"?'on':'')+'">税込</button><button data-t="ex" class="'+(tv==="ex"?'on':'')+'">税抜</button></div><button class="btn" id="bpReload">🔄 最新に更新</button></div>'
+      +'<div class="bp-seg bp-vw" id="bpView"><button data-v="all" class="'+(VIEW==="all"?'on':'')+'">全体</button>'+BR.map(([k,lb])=>'<button data-v="'+k+'" class="'+(VIEW===k?'on':'')+'">'+lb+'</button>').join('')+'</div>'
+      +'<div class="fn-tw"><table class="fn-t bp-pl bp-ms">'+h+'</table></div>'
+      +'<div class="bp-foot">「売上の内訳」タブの月ごとの値を年間にまとめたもの（'+(nA?M.filter(m=>m<cur).map(mlb).join('・')+'は実績、ほかは目標':'全部の月が目標')+'）。台数＝12か月の平均、稼働率＝貸出日数÷貸出できた日数、1日単価＝売上÷貸出日数、1台あたり月売上＝売上÷（台数×月数）。根拠は「売上の内訳」の右端の列。</div>';
+    bindSub(body);
+    body.querySelectorAll("#bpTax button").forEach(b=>b.onclick=()=>{TAXV=b.dataset.t;render();});
+    body.querySelectorAll("#bpView button").forEach(b=>b.onclick=()=>{VIEW=b.dataset.v;render();});
+    $("bpReload").onclick=()=>show();
+  }
   // mix=true＝売上の内訳（オーナー 2026-12-27「各月の売上の内訳を追加して 車両クラス別で年間追える形で 別タブで そこに 稼働率 単価 など」）：同じ様式でクラスごとに 売上・台数・稼働率・1日単価・1台あたり月売上
   function renderPlan(mix){
     const body=$("finBP"); if(!body||!D)return;
