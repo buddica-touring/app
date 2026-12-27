@@ -55,6 +55,8 @@ window.BP=(function(){
   const TX=1.1, BR=[["BT","BUDDICA","#047857"],["HDM","HANDYMAN","#1e3a8a"]];
   const $=id=>document.getElementById(id);
   let D=null, VIEW="all", TAXV="inc", IN={}, MSG="";
+  // 本部の「数値目標（BUDDICA）」から開いた時（?embed=bp）は見るだけ（オーナー 2026-12-27「メインを編集したらダッシュボード数値目標（BUDDICA）も自動変更」）。同じプログラム・同じ保存データを読むので数字はずれない
+  const RO=/[?&]embed=bp(&|$)/.test(location.search);
 
   const months=()=>{const a=[];for(let i=0;i<12;i++)a.push(F().addYm(BP_CFG.fyStart,i));return a;};
   const dim=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
@@ -94,6 +96,7 @@ window.BP=(function(){
     catch(e){IN={};IN_READY=false;}
   }
   async function saveIn(){
+    if(RO)return;
     if(!IN_READY)throw Error("not loaded");
     for(let i=0;i<5;i++){
       const {data:row,error:re}=await sb.from("bt_plan_scenario").select("data,updated_at").eq("id","shared").maybeSingle();if(re)throw re;
@@ -244,14 +247,14 @@ window.BP=(function(){
     const bm=BP_CFG.base, tm=D.M.filter(m=>m>=BP_CFG.targetFrom), ks=Object.keys(D.B.c);
     const ysum=(k)=>T.reduce((s,o)=>s+(o&&!o.onlySales&&o.b[k]?o.b[k].sales:0),0);
     let h='<div class="bp-set"><div class="bp-set-h"><b>クラス別の目標（台数・稼働率・1日単価）</b><span>数字を変えると、下の表の売上・支払手数料・利益がその場で変わります（全員共通で保存）。</span>'
-      +'<button class="btn" id="bpReset"'+(Object.keys(IN).length?'':' disabled')+'>すべて実績に戻す</button></div>'
+      +(RO?'<span class="fn-note">本部からは見るだけです。変えるときは高松アプリの「🗓 事業計画」で（1分ごとに自動で読み直します）</span>':'<button class="btn" id="bpReset"'+(Object.keys(IN).length?'':' disabled')+'>すべて実績に戻す</button>')+'</div>'
       +(MSG?'<div class="bp-msg">'+esc(MSG)+'</div>':'')
       +'<div class="fn-tw"><table class="fn-t bp-in"><thead><tr><th rowspan="2">クラス</th><th colspan="3">台数</th><th colspan="2">稼働率</th><th colspan="2">1日単価（税込）</th><th rowspan="2">1台あたり<br>月売上<br><small>目標・年平均</small></th><th rowspan="2">1台あたり<br>リース料・保険料<br><small>月・実績の平均</small></th><th rowspan="2">売上目標<br><small>'+mlb(tm[0])+'〜'+mlb(tm[tm.length-1])+'</small></th></tr>'
       +'<tr><th class="bp-it">稼働 '+bm.map(mlb).join('→')+'</th><th class="bp-it">配車表<br><small>'+mlb(D.B.fm)+'・未稼働</small></th><th>目標</th><th class="bp-it">実績</th><th>目標</th><th class="bp-it">実績<br><small>'+bm.map(mlb).join('・')+'</small></th><th>目標<br><small>年平均</small></th></tr></thead><tbody>';
     brs.forEach(([b,lb])=>{const K=ks.filter(k=>D.B.c[k].br===b);let sN=0,sY=0,sN0=bm.map(()=>0),sRd=0,sAd=0,sS=0;
       h+='<tr class="bp-g"><th colspan="11">'+lb+'</th></tr>';let sF=0,sFi=0;
       K.forEach(k=>{const c=D.B.c[k], p=par(k), x=IN[k]||{}, y=ysum(k), pc=p.n?y/p.n/tm.length:0;sN+=p.n;sY+=y;c.ns.forEach((n,i)=>sN0[i]+=n);sRd+=c.rd;sAd+=c.ad;sS+=c.sales;sF+=c.n0;sFi+=c.nIn;
-        const inp=(f,v,w,ph)=>'<input class="fn-in bp-i'+(x[f]!=null?' on':'')+'" data-k="'+esc(k)+'" data-f="'+f+'" inputmode="decimal" style="width:'+w+'px" value="'+v+'" placeholder="'+ph+'">';
+        const inp=(f,v,w,ph)=>'<input class="fn-in bp-i'+(x[f]!=null?' on':'')+'" data-k="'+esc(k)+'" data-f="'+f+'" inputmode="decimal" style="width:'+w+'px" value="'+v+'" placeholder="'+ph+'"'+(RO?' disabled':'')+'>';
         h+='<tr><th>'+esc(clsLb(k))+(c.few?' <span class="bp-few" title="11・12月の貸出日数が'+BP_CFG.fewDays+'日未満。初期値のぶれが大きい">実績少</span>':'')+'</th>'
           +'<td class="bp-it">'+c.ns.join('→')+'台</td><td class="bp-it">'+c.n0+'台'+(c.nIn?'<br><small>うち未稼働'+c.nIn+'</small>':'')+'</td><td>'+inp('n',p.n,44,c.n0)+'台</td>'
           +'<td class="bp-it">'+(c.noAct?'<small>実績なし<br>ブランド平均</small>':pct(c.occ0)+'<br><small>'+c.rd+'/'+c.ad+'日</small>')+'</td><td>'+inp('occ',(Math.round(p.occ*1000)/10),52,(Math.round(c.occ0*1000)/10))+'%</td>'
@@ -638,11 +641,12 @@ window.BP=(function(){
     body.querySelectorAll("#bpRvSort button").forEach(b=>b.onclick=()=>{RVSORT=b.dataset.s;try{localStorage.setItem("bt_bp_rvsort",RVSORT);}catch(e){}render();});
     body.querySelectorAll("#bpCols button").forEach(b=>b.onclick=()=>{COLS=b.dataset.c;try{localStorage.setItem("bt_bp_cols",COLS);}catch(e){}render();});
     body.querySelectorAll(".bp-i").forEach(el=>el.onchange=()=>setIn(el.dataset.k,el.dataset.f,el.value));
-    $("bpReset").onclick=()=>{IN={};persist();};
+    if($("bpReset"))$("bpReset").onclick=()=>{IN={};persist();};
     $("bpReload").onclick=()=>show();
   }
   // 入力1つを反映（初期値と同じ・空欄なら持たない）→ その場で再計算 → 保存
   function setIn(k,f,raw){
+    if(RO)return;
     const c=D.B.c[k];if(!c)return;const s=String(raw).replace(/[,，円%台\s]/g,"");const x=Object.assign({},IN[k]||{});
     if(s===""||!isFinite(+s))delete x[f];
     else{let v=+s;if(f==="n")v=Math.max(0,Math.round(v));if(f==="occ")v=Math.max(0,Math.min(100,Math.round(v*10)/10));if(f==="price")v=Math.max(0,Math.round(v));
@@ -662,8 +666,10 @@ window.BP=(function(){
     f.src=BP_CFG.landPage+'?embed=1&tab=land&landpost=1&_='+Date.now();document.body.appendChild(f);
   }
   const landOf=m=>{if(!LAND||!D||m<=D.cur||m>F().addYm(D.cur,BP_CFG.landMonths))return null;const x=LAND[m];return x&&x.L>0?x:null;};
+  let RO_T=null;
   async function show(keep){
     try{loadLand();}catch(e){}
+    if(RO&&!RO_T)RO_T=setInterval(async()=>{if(document.hidden)return;try{const d=await load();D=d;RAW=d.P;render();}catch(e){}},60000);
     const body=$("finBP"); if(!body)return;
     if(!keep||!RAW)body.innerHTML='<div class="fn-empty">読み込み中…</div>';
     try{D=await load(keep?RAW:null);RAW=D.P;render();}catch(e){console.error(e);body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
