@@ -38,6 +38,7 @@ window.BP=(function(){
     priceUpMonths:[8,9,10,11], priceUpData:1.022, rpbTarget:{8:36000,9:35000,10:30000,11:30000},
     // 事業計画で稼働に入れない車（オーナー 2026-12-27「Aの911は稼働に入れないで」）：台数・売上・リース・保険・車検点検のすべてから外す。車両マスター・配車表は変えない
     excludeCodes:["ポルシqs4p"],
+    mtCostOnlyCls:["AA"],   // このクラスは原価（リース料・保険料）のある車だけ車検・点検を入れる（台数・売上には入れる）
     floorFrom:"2026-12", occFloor:null, rpbFloor:26000,   // 下限：稼働率＝12月の実績（null＝12月の全体の稼働率をそのまま）、予約単価（税込）＝26,000円。0で下限なし
     dpbBase:["2026-10","2026-11","2026-12","2027-01","2027-02","2027-03"], dpbK:100,   // 10〜12月の実績＋1〜3月に入っている予約（12/27時点で件数がまとまっている月）
     // 実績・予約に合わせる（オーナー 2026-12-27「実績から整合性合わせて」「データと」）：月ごとに、実績（終わった月）・入っている予約（今月・先の月）の単価の倍率を、
@@ -133,16 +134,18 @@ window.BP=(function(){
     const fm=cur>bm[bm.length-1]?cur:bm[bm.length-1], FL={}, FLi={};
     bpFleet(P.V,fm).forEach(v=>{const k=brOf(v)+"|"+String(v.type||"");FL[k]=(FL[k]||0)+1;if(!actOf(P.V,fm,v))FLi[k]=(FLi[k]||0)+1;});
     // 車検・点検の予定（月→クラス→{s:車検の台数,t:点検の回数}）
-    const MT={}, MTna=[], MTover=[], MTc={};
+    const MT={}, MTna=[], MTover=[], MTc={}, MTskip=[];
     try{const {data:dv}=await sb.from("bt_vehicles").select("code,inspection_due_date,tenken_due_date");const due={};(dv||[]).forEach(x=>due[x.code]=x);
       const pm=M.filter(m=>m>=BP_CFG.targetFrom), nx=F().addYm(cur,1), ymd=d=>d?String(d).slice(0,7):null;
       bpFleet(P.V,fm).forEach(v=>{const k=brOf(v)+"|"+String(v.type||""), x=due[v.code]||{}, sd=ymd(x.inspection_due_date), td=ymd(x.tenken_due_date), sm=new Set();
+        // AAは原価（リース料・保険料）の入っている車だけ車検・点検を入れる（オーナー 2026-12-27「AAの車検台は含まないで 原価の入ってるもの以外」「点検も」「ただ運用台数には入れておいて」）
+        if(BP_CFG.mtCostOnlyCls.indexOf(String(v.type))>=0&&!(F().leaseAt(v,fm)>0)&&!(+(F().costParts(v)||{}).ins>0)){MTskip.push(v.code);return;}
         if(!sd&&!td){MTna.push(v.code);return;}
         if(sd){let y=sd;if(y<=cur){MTover.push(v.code);y=nx;}const kei=BP_CFG.shakenKei.indexOf(String(v.type))>=0;while(y<=M[M.length-1]){if(y>=BP_CFG.targetFrom)sm.add(y);y=F().addYm(y,kei?24:12);}}
         sm.forEach(y=>{((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).s++;(MTc[y]=MTc[y]||[]).push({code:v.code,k,s:1});});
         if(td)pm.forEach(y=>{const d=(+y.slice(0,4)*12+ +y.slice(5))-(+td.slice(0,4)*12+ +td.slice(5));if(((d%6)+6)%6===0&&!sm.has(y)){((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).t++;(MTc[y]=MTc[y]||[]).push({code:v.code,k,s:0});}});});
     }catch(e){console.warn("[BP] 車検・点検",e&&e.message);}
-    const B={c:{},fee:{},fm,MT,MTna,MTover,MTc}, keys={};
+    const B={c:{},fee:{},fm,MT,MTna,MTover,MTc,MTskip}, keys={};
     bm.forEach(m=>Object.keys(A[m].c).forEach(k=>keys[k]=1));Object.keys(FL).forEach(k=>keys[k]=1);
     Object.keys(keys).sort(clsSort).forEach(k=>{
       const xs=bm.map(m=>A[m].c[k]||{n:0,ad:0,rd:0,sales:0,c:0}), rd=xs.reduce((s,x)=>s+x.rd,0), dx=BP_CFG.dpbBase.map(m=>A[m].c[k]||{rd:0,c:0}), drd=dx.reduce((s,x)=>s+x.rd,0), cn=dx.reduce((s,x)=>s+(x.c||0),0), ad=xs.reduce((s,x)=>s+x.ad,0), sales=xs.reduce((s,x)=>s+x.sales,0), cap=xs.reduce((s,x,i)=>s+x.n*dim(bm[i]),0);
@@ -351,7 +354,7 @@ window.BP=(function(){
       const sc=k=>BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost;let sY=0;Object.keys(MT).forEach(m=>Object.keys(MT[m]).forEach(k=>{sY+=MT[m][k].s*sc(k);}));
       const by=Object.keys(MT).sort().map(m=>{let s=0,t=0;Object.values(MT[m]).forEach(x=>{s+=x.s;t+=x.t;});return mlb(m)+(s?' 車検'+s:'')+(t?' 点検'+t:'');}).join('・');
       h+='<div class="bp-mg-n">車検・半年点検を支出に入れています（仮置き・税込：車検1回 '+BP_CFG.shakenSmall.cls.join('・')+'クラス（軽・コンパクト・コンパクトSUV）'+num(BP_CFG.shakenSmall.cost)+'円、ほかのクラス '+num(BP_CFG.shakenCost)+'円、半年点検1回 '+num(BP_CFG.tenkenCost)+'円）：'+mlb(D.M[0]>BP_CFG.targetFrom?D.M[0]:BP_CFG.targetFrom)+'〜 車検 '+sN+'台・点検 '+tN+'回＝'+num(sY+tN*BP_CFG.tenkenCost)+'円（'+by+'）。時期は車両マスターの車検満了日・点検期日から、車ごとに発生する月に入れています。半年点検は1台年2回が基本で、車検の月はその車の点検を入れません（12か月点検は車検で一緒に行う前提）。'
-        +'<details><summary>車ごとの予定（月別）</summary>'+Object.keys(D.B.MTc).sort().map(m=>'<div><b>'+mlb(m)+'</b>：'+D.B.MTc[m].map(x=>esc(x.code)+'（'+(x.k.split("|")[0]==="HDM"?"HDM ":"BT ")+esc(x.k.split("|")[1])+'・'+(x.s?'車検 '+num(sc(x.k)):'点検 '+num(BP_CFG.tenkenCost))+'）').join('、')+'</div>').join('')+'</details>'
+        +'<details><summary>車ごとの予定（月別）</summary>'+(D.B.MTskip&&D.B.MTskip.length?'<div><b>対象外</b>：'+D.B.MTskip.map(esc).join('・')+'（AAで原価＝リース料・保険料が0円の車。車検・点検は入れない、台数・売上には入れる）</div>':'')+(BP_CFG.excludeCodes.length?'<div><b>稼働に入れない車</b>：'+BP_CFG.excludeCodes.map(esc).join('・')+'（台数・売上・費用すべて外す）</div>':'')+Object.keys(D.B.MTc).sort().map(m=>'<div><b>'+mlb(m)+'</b>：'+D.B.MTc[m].map(x=>esc(x.code)+'（'+(x.k.split("|")[0]==="HDM"?"HDM ":"BT ")+esc(x.k.split("|")[1])+'・'+(x.s?'車検 '+num(sc(x.k)):'点検 '+num(BP_CFG.tenkenCost))+'）').join('、')+'</div>').join('')+'</details>'
         +(D.B.MTover.length?'満了日が過ぎている車（'+esc(D.B.MTover.join('・'))+'）は来月に車検。':'')+(D.B.MTna.length?'日付の記録がない車（'+esc(D.B.MTna.join('・'))+'）は入っていません（未確認）。':'')+'</div>';}
     h+='<div class="bp-mg-n">注：台数を増やした車の多くは保険料の記録がなく、保険料がほぼ0円で入っています（未確認）。実際の保険料の分だけ営業利益は少なくなります。</div></div>';
     return h;
