@@ -393,9 +393,9 @@ window.BP=(function(){
     const ks=Object.keys(D.B.c).sort(clsSort);
     let h='<thead><tr><th>（'+(tv==="inc"?'税込':'税抜')+'）'+mlb(M[0])+'〜'+mlb(M[M.length-1])+'</th><th>売上（年間）</th><th>構成比</th><th>月平均売上</th><th>台数</th><th>稼働率</th><th>1日単価</th><th>1台あたり<br>月売上</th><th>売上が一番多い月</th><th>一番少ない月</th></tr></thead><tbody>';
     BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{ks.filter(k=>D.B.c[k].br===b).forEach(k=>{h+=row(k,lb+' '+clsLb(k),'s');});h+=row(b,'【'+lb+' 計】','t');});
-    if(VIEW==="all"){h+=row('ALL','【BUDDICA＋HANDYMAN】','t');const ot=P.reduce((t,o)=>t+(o.other||0),0);
+    if(VIEW==="all"){h+=row('ALL','【BUDDICA＋HANDYMAN】','g');const ot=P.reduce((t,o)=>t+(o.other||0),0);
       h+='<tr class="b"><th>未配車・予約外売上</th><td>'+num(ex(ot))+'</td><td>'+(S?pct(ot/S):'')+'</td><td>'+num(ex(ot/12))+'</td><td colspan="6"></td></tr>';
-      h+='<tr class="t"><th>【売上高】（事業計画の売上高と同じ）</th><td>'+num(ex(S))+'</td><td>100.0%</td><td>'+num(ex(S/12))+'</td><td colspan="6"></td></tr>';}
+      h+='<tr class="g"><th>【売上高】（事業計画の売上高と同じ）</th><td>'+num(ex(S))+'</td><td>100.0%</td><td>'+num(ex(S/12))+'</td><td colspan="6"></td></tr>';}
     h+='</tbody>';
     body.innerHTML=subBar()
       +'<div class="fn-bar"><div class="bp-seg" id="bpTax"><button data-t="inc" class="'+(tv==="inc"?'on':'')+'">税込</button><button data-t="ex" class="'+(tv==="ex"?'on':'')+'">税抜</button></div><button class="btn" id="bpReload">🔄 最新に更新</button></div>'
@@ -427,7 +427,7 @@ window.BP=(function(){
     if(mix){
       const ks=Object.keys(D.B.c).sort(clsSort);
       BR.filter(x=>VIEW==="all"||x[0]===VIEW).forEach(([b,lb])=>{ks.filter(k=>D.B.c[k].br===b).forEach(k=>kpi(k,lb+' '+clsLb(k),'b'));kpi(b,'【'+lb+' 計】','t');});
-      if(VIEW==="all"){kpi('ALL','【BUDDICA＋HANDYMAN】','t');R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','b',BP_CFG.base.map(mlb).join('・')+'の平均（月 '+num(ex(D.B.other))+'円）。クラスに分けられない未配車の予約・予約外売上・売上枠']);R.push(['【売上高】（事業計画の売上高と同じ）',pl("売上高"),'sum','t']);}
+      if(VIEW==="all"){kpi('ALL','【BUDDICA＋HANDYMAN】','g');R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','b',BP_CFG.base.map(mlb).join('・')+'の平均（月 '+num(ex(D.B.other))+'円）。クラスに分けられない未配車の予約・予約外売上・売上枠']);R.push(['【売上高】（事業計画の売上高と同じ）',pl("売上高"),'sum','g']);}
       R.push(['稼働率の月の倍率',o=>({n:o.m>=D.cur?oIdx(o.m):1,d:1}),'idx','b','香川県の延べ宿泊者数の11・12月比×'+BP_CFG.occBeta+'（那覇店の2026年2〜12月の実績で、売上の山谷に対して稼働率が動いた割合）。11・12月の稼働率に掛ける。上限100%、予約済みの日数が上回る月は予約に合わせる']);
       R.push(['月の倍率（1日単価の山谷）',o=>({n:sIdx(o.m||''),d:1}),'idx','b','香川県の延べ宿泊者数（観光庁 宿泊旅行統計、2024・25年平均）×0.52（那覇店の実績で単価が動いた割合）を、高松の実績・予約の単価と貸出日数の重みで混ぜた値（年平均＝1）。詳しくは「試算」の単価のレビュー']);
     }else if(VIEW==="all"){
@@ -436,7 +436,7 @@ window.BP=(function(){
       // 予約単価（オーナー 2026-12-27「運用台数の下に 予約単価 追加」）＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別の件数）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（11・12月の実績）
       R.push(['予約単価',bv('ALL',x=>({n:ex(x.sales),d:x.c})),'price','b']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>({n:ex(x.sales),d:x.c})),'price','s']));
-      R.push(['【売上高】',pl("売上高"),'sum','t']);
+      R.push(['【売上高】',pl("売上高"),'sum','g']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
       F().SP_GRP.forEach(([g,lb])=>{const kk={};P.forEach(o=>Object.keys(o.sp.G[g]||{}).forEach(ac=>kk[ac]=(kk[ac]||0)+Math.abs(o.sp.G[g][ac].i)));
@@ -444,8 +444,8 @@ window.BP=(function(){
         const gv=o=>Object.keys(o.sp.G[g]||{}).reduce((t,ac)=>t+o.sp.G[g][ac][tv==="inc"?"i":"e"],0);
         R.push([g==="itaku"?'業務委託費（'+esc(F().ITK_CO)+'）':esc(lb),gv,'sum','b']);
         K.forEach(ac=>R.push([esc(F().itkT&&F().itkT(ac)?F().itkLbl(ac):ac),o=>o.sp.G[g]&&o.sp.G[g][ac]?o.sp.G[g][ac][tv==="inc"?"i":"e"]:0,'sum','s']));});
-      R.push(['【支出合計】',pl("支出合計"),'sum','t']);
-      R.push(['【営業利益】',pl("営業利益"),'sum','t']);
+      R.push(['【支出合計】',pl("支出合計"),'sum','g']);
+      R.push(['【営業利益】',pl("営業利益"),'sum','g']);
       R.push(['営業利益率（目標 '+(BP_CFG.marginTarget*100)+'%）',o=>({n:o.pl[tv]["営業利益"],d:o.pl[tv]["売上高"]}),'rate','b']);
     }else{
       const k=VIEW, lb=BR.find(x=>x[0]===k)[1];
