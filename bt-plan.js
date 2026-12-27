@@ -27,6 +27,13 @@ window.BP=(function(){
     //   貸出日数に応じた重み（日数÷（日数＋calK））で統計の倍率と混ぜる。予約が少ない月はほぼ統計のまま、多い月ほど実績・予約に寄る。
     //   実績・予約の倍率＝その月の売上÷（その月の貸出日数×クラスごとの11・12月の1日単価）＝クラスの混ざり方の違いを除いた値
     calK:300,
+    marginTarget:0.15,
+    // 車検・半年点検（オーナー 2026-12-27「車検点検入ってないので入れないと」「点検は1回あたり2万円」「半年点検ね」「車検は一旦10万」）。税込・仮置き。
+    //   時期＝車両マスターの車検満了日（inspection_due_date）の月・点検期日（tenken_due_date）の月から6か月ごと。車検の月はその車の点検を数えない（12か月点検は車検で一緒に）。
+    //   満了日が過ぎている車は来月に車検。車検の後は1年ごと（レンタカーの車検は2回目から1年）。対象＝今の配車表の車（未稼働も含む）。台数を変えたクラスは 台数÷配車表の台数 で増減
+    //   車検はクラスで分ける（オーナー 同日「軽からコンパクトクラスまで多分8万、それ以上は10万」）：8万＝G・H（コンパクト）・I（軽）・J（コンパクト・軽）、10万＝それ以外（AA・A・C・D・E・F・K）。F（コンパクトSUV）は確認中で10万側
+    //   間隔：レンタカーの乗用車は初回2年・以降1年、軽は以降も2年（国交省・各社の案内）。期内に2回目が来る車は今の満了日では無い
+    shakenCost:100000, shakenSmall:{cls:["G","H","I","J"],cost:80000}, shakenKei:["I"], tenkenCost:20000,                 // 営業利益＝売上の15%（オーナー 2026-12-27「利益を売上の15%に設定したい」「営業利益として残ればいい」、法人税は見ない）
     seasonSrc:"香川県の延べ宿泊者数（観光庁 宿泊旅行統計調査、2024・2025年の月別平均）"
   };
   const F=()=>FIN._bp;
@@ -102,7 +109,17 @@ window.BP=(function(){
     // 目標の台数の初期値＝今の配車表に出ている車の台数（未稼働の車も含む・ブランド×クラス）。稼働率・単価は11・12月の稼働車の実績
     const fm=cur>bm[bm.length-1]?cur:bm[bm.length-1], FL={}, FLi={};
     F().fleetOf(P.V,fm).forEach(v=>{const k=brOf(v)+"|"+String(v.type||"");FL[k]=(FL[k]||0)+1;if(!actOf(P.V,fm,v))FLi[k]=(FLi[k]||0)+1;});
-    const B={c:{},fee:{},fm}, keys={};
+    // 車検・点検の予定（月→クラス→{s:車検の台数,t:点検の回数}）
+    const MT={}, MTna=[], MTover=[];
+    try{const {data:dv}=await sb.from("bt_vehicles").select("code,inspection_due_date,tenken_due_date");const due={};(dv||[]).forEach(x=>due[x.code]=x);
+      const pm=M.filter(m=>m>=BP_CFG.targetFrom), nx=F().addYm(cur,1), ymd=d=>d?String(d).slice(0,7):null;
+      F().fleetOf(P.V,fm).forEach(v=>{const k=brOf(v)+"|"+String(v.type||""), x=due[v.code]||{}, sd=ymd(x.inspection_due_date), td=ymd(x.tenken_due_date), sm=new Set();
+        if(!sd&&!td){MTna.push(v.code);return;}
+        if(sd){let y=sd;if(y<=cur){MTover.push(v.code);y=nx;}const kei=BP_CFG.shakenKei.indexOf(String(v.type))>=0;while(y<=M[M.length-1]){if(y>=BP_CFG.targetFrom)sm.add(y);y=F().addYm(y,kei?24:12);}}
+        sm.forEach(y=>{((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).s++;});
+        if(td)pm.forEach(y=>{const d=(+y.slice(0,4)*12+ +y.slice(5))-(+td.slice(0,4)*12+ +td.slice(5));if(((d%6)+6)%6===0&&!sm.has(y)){((MT[y]=MT[y]||{})[k]=MT[y][k]||{s:0,t:0}).t++;}});});
+    }catch(e){console.warn("[BP] 車検・点検",e&&e.message);}
+    const B={c:{},fee:{},fm,MT,MTna,MTover}, keys={};
     bm.forEach(m=>Object.keys(A[m].c).forEach(k=>keys[k]=1));Object.keys(FL).forEach(k=>keys[k]=1);
     Object.keys(keys).sort(clsSort).forEach(k=>{
       const xs=bm.map(m=>A[m].c[k]||{n:0,ad:0,rd:0,sales:0}), rd=xs.reduce((s,x)=>s+x.rd,0), ad=xs.reduce((s,x)=>s+x.ad,0), sales=xs.reduce((s,x)=>s+x.sales,0), cap=xs.reduce((s,x,i)=>s+x.n*dim(bm[i]),0);
@@ -162,6 +179,8 @@ window.BP=(function(){
         G[g][ac]={i,e};});});
       Object.keys(Sm.G).forEach(g=>{if(g==="acct"||g==="man")return;Object.keys(Sm.G[g]).forEach(ac=>{if(VEH.has(ac)&&!(G[g]&&G[g][ac])){(G[g]=G[g]||{})[ac]={i:Sm.G[g][ac].i,e:Sm.G[g][ac].e};}});});
       const addAc=(ac,i,e,g0)=>{if(!i&&!e)return;let g=Object.keys(G).find(g=>g!=="acct"&&g!=="man"&&G[g][ac]);if(!g){g=g0;(G[g]=G[g]||{})[ac]={i:0,e:0};}G[g][ac]={i:G[g][ac].i+i,e:G[g][ac].e+e};};
+      {let si=0,ti=0;const mt=B.MT&&B.MT[m]||{};Object.keys(mt).forEach(k=>{const c=B.c[k], f=c&&c.n0?par(k).n/c.n0:1;si+=mt[k].s*f*(BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost);ti+=mt[k].t*f*BP_CFG.tenkenCost;});
+        addAc("車検",si,si/TX,"acct");addAc("点検",ti,ti/TX,"acct");}
       addAc("リース料",(dv.BT.l+dv.HDM.l)*TX,dv.BT.l+dv.HDM.l,"veh");addAc("保険料",dv.BT.i,dv.BT.i,"veh");addAc("業務委託費（HDM保険料分）",dv.HDM.i,dv.HDM.i,"itaku");
       const T={i:0,e:0};Object.keys(G).forEach(g=>Object.keys(G[g]).forEach(ac=>{T.i+=G[g][ac].i;T.e+=G[g][ac].e;}));
       o.sp={G,T};
@@ -229,6 +248,63 @@ window.BP=(function(){
       r.pick=pick;r.why='稼働率は目標の'+Math.round(oR*100)+'%（'+pct(A.occ)+'／目標'+pct(T.occ)+'）、1日単価は目標の'+Math.round(pR*100)+'%（'+num(A.rd?A.price:0)+'円／目標'+num(T.price)+'円）';
       out.push(r);});
     return out.sort((x,y)=>y.gap-x.gap);
+  }
+  // 営業利益率の目標（BP_CFG.marginTarget）への道筋。期＝10・11月は実績、12月〜は目標。打ち手は来月から期末までの月で。
+  //  単価を上げる／稼働率を上げる／コストを減らす／組み合わせ を比べる。入力値は変えず、案として出すだけ
+  function marginInfo(){
+    const R0=BP_CFG.marginTarget, cur=D.cur, M=D.M, rows=M.map(m=>m<BP_CFG.targetFrom?monthRow(m,false):monthRow(m,true));
+    const S=rows.reduce((t,o)=>t+o.pl.inc["売上高"],0), P=rows.reduce((t,o)=>t+o.pl.inc["営業利益"],0);
+    const tm=M.filter(m=>m>=BP_CFG.targetFrom), tr=tm.map(m=>monthRow(m,true)), tS=tr.reduce((t,o)=>t+o.pl.inc["売上高"],0), tP=tr.reduce((t,o)=>t+o.pl.inc["営業利益"],0);
+    const am=M.filter(m=>m>cur&&m>=BP_CFG.targetFrom), ar=am.map(m=>monthRow(m,true));
+    const cS=ar.reduce((t,o)=>t+o.b.BT.sales+o.b.HDM.sales,0), fr=D.feeRate||0;
+    const need=Math.max(0,R0*S-P);                         // 足りない営業利益
+    const dS=need/(1-fr-R0);                                // 売上で埋める時の必要な売上増（手数料は売上に連動・目標の率も売上に連動）
+    const x=cS?dS/cS:0;                                     // クラスの売上を何%上げるか（単価だけ・稼働率だけ どちらでも同じ率）
+    let rd=0,ad=0,sl=0;ar.forEach(o=>["BT","HDM"].forEach(k=>{rd+=o.b[k].rd;ad+=o.b[k].ad;sl+=o.b[k].sales;}));
+    const occ=ad?rd/ad:0, pr=rd?sl/rd:0;
+    const over=Object.keys(D.B.c).filter(k=>par(k).occ*(1+x)>0.95).map(clsLb);
+    const cut=need/(1-R0)*(1-R0)/am.length;                 // コストだけ：減らした分がそのまま利益（売上は不変）→月あたり
+    // 科目ごとの1か月（来月の目標の支出）
+    const o1=ar[0], acs=[];if(o1)Object.keys(o1.sp.G).forEach(g=>Object.keys(o1.sp.G[g]).forEach(ac=>{const v=o1.sp.G[g][ac].i;if(v>0)acs.push({g,ac,v});}));
+    acs.sort((a,b)=>b.v-a.v);
+    // クラスごとの1台あたりの月の直接利益（売上−OTA手数料−リース料−保険料、来月〜期末の平均）
+    const cls=Object.keys(D.B.c).map(k=>{const c=D.B.c[k], p=par(k);if(!p.n)return null;let s=0;ar.forEach(o=>{s+=o.b[k]?o.b[k].sales:0;});const pc=am.length?s/p.n/am.length:0;
+      const ls=am.reduce((t,m)=>t+c.leaseOf(m),0)/(am.length||1)*TX, fee=pc*(D.B.fee[c.br]||0);return {k,n:p.n,pc,fee,ls,ins:c.ins,insN:c.insN,dp:pc-fee-ls-c.ins};}).filter(Boolean).sort((a,b)=>a.dp-b.dp);
+    return {R0,S,P,mg:S?P/S:0,tS,tP,tmg:tS?tP/tS:0,need,dS,x,occ,pr,over,cut,am,acs,cls,fr};
+  }
+  function marginHtml(){
+    const I=marginInfo(), R0=I.R0, pc=v=>(v*100).toFixed(1)+'%', n=I.am.length, a0=I.am[0], a1=I.am[n-1];
+    const per=a0?mlb(a0)+'〜'+mlb(a1)+'（'+n+'か月）':'';
+    let h='<div class="bp-mg"><div class="bp-mg-h"><b>営業利益率の目標 '+pc(R0)+'</b>　<small>（オーナー 2026-12-27「利益を売上の15%に」「営業利益として残ればいい」。法人税は見ない）</small></div>'
+      +'<div class="bp-mg-s">今の計画の期（'+mlb(D.M[0])+'〜'+mlb(D.M[D.M.length-1])+'、'+D.M.filter(m=>m<BP_CFG.targetFrom).map(mlb).join('・')+'は実績）：売上 '+num(I.S)+'円・営業利益 '+num(I.P)+'円＝<b class="'+(I.mg<R0?'neg':'pos')+'">'+pc(I.mg)+'</b>'
+      +(I.need>0?'　→ '+pc(R0)+'まで <b class="neg">あと '+num(I.need)+'円</b>':'　→ 届いています')
+      +'<br><small>参考：目標の月（'+mlb(BP_CFG.targetFrom)+'〜）だけなら '+pc(I.tmg)+'（売上 '+num(I.tS)+'・営業利益 '+num(I.tP)+'）。10・11月の赤字の分を残りの月で取り返す計算です。</small></div>';
+    if(I.need>0&&n){
+      const xp=(I.x*100).toFixed(1), half=I.x/2, cutM=Math.round(I.need/n), cutH=Math.round(I.need/2/n);
+      h+='<div class="bp-mg-h">届かせる案（'+per+'で埋める。税込・入力値は変えていません）</div><div class="fn-tw"><table class="fn-t bp-pp"><thead><tr><th>案</th><th>やること</th><th>中身</th></tr></thead><tbody>'
+        +'<tr><th>① 単価だけ</th><td>全クラスの1日単価 <b>+'+xp+'%</b></td><td class="bp-why">平均 '+num(I.pr)+'円 → '+num(I.pr*(1+I.x))+'円。売上 +'+num(I.dS)+'円（OTA手数料 '+pc(I.fr)+' も売上に連動して増える分を含めた額）。</td></tr>'
+        +'<tr><th>② 稼働率だけ</th><td>全クラスの稼働率 <b>×'+(1+I.x).toFixed(3)+'</b></td><td class="bp-why">平均 '+pc(I.occ)+' → '+pc(I.occ*(1+I.x))+'。'+(I.over.length?'<b class="neg">95%を超えるクラスあり：'+esc(I.over.join('・'))+'</b>':'')+'</td></tr>'
+        +'<tr><th>③ コストだけ</th><td>支出を <b>月 '+num(cutM)+'円</b> 減らす</td><td class="bp-why">売上は今の計画のまま。下の「支出の大きい科目」から。</td></tr>'
+        +'<tr><th>④ 組み合わせ</th><td>単価 <b>+'+(half*100).toFixed(1)+'%</b> ＋ 支出 <b>月 '+num(cutH)+'円</b> 減</td><td class="bp-why">半分ずつ。平均単価 '+num(I.pr)+'円 → '+num(I.pr*(1+half))+'円。</td></tr>'
+        +'</tbody></table></div>';
+      const neg=I.cls.filter(c=>c.dp<0);
+      h+='<div class="bp-mg-h">クラスの1台あたり月の直接利益（売上−OTA手数料−リース料−保険料、'+per+'の目標の平均）</div><div class="fn-tw"><table class="fn-t bp-pp"><thead><tr><th>クラス</th><th>台数</th><th>1台の売上</th><th>手数料</th><th>リース料</th><th>保険料</th><th>直接利益</th></tr></thead><tbody>'
+        +I.cls.map(c=>'<tr><th>'+(c.k.split("|")[0]==="HDM"?"HDM ":"BT ")+esc(clsLb(c.k))+'</th><td>'+c.n+'台</td><td>'+num(c.pc)+'</td><td>'+num(c.fee)+'</td><td>'+num(c.ls)+'</td><td>'+(c.insN?num(c.ins):'記録なし')+'</td><td class="'+(c.dp<0?'neg':'')+'">'+num(c.dp)+'</td></tr>').join('')
+        +'</tbody></table></div>'
+        +(neg.length?'<div class="bp-mg-n">直接利益がマイナスのクラス：'+neg.map(c=>esc((c.k.split("|")[0]==="HDM"?"HDM ":"BT ")+clsLb(c.k))+'（1台減らすと月 +'+num(-c.dp)+'円、ただしリースの解約条件は未確認）').join('、')+'。</div>':'');
+      const top=I.acs.slice(0,8);
+      h+='<div class="bp-mg-h">支出の大きい科目（'+mlb(a0)+'の目標・税込）と、③をその科目だけで減らす時の割合</div><div class="fn-tw"><table class="fn-t bp-pp"><thead><tr><th>科目</th><th>月の額</th><th>③をこの科目だけで</th><th>減らせる根拠</th></tr></thead><tbody>'
+        +top.map(a=>{const r=cutM/a.v, why=a.ac==="支払手数料"?'OTAの割合を下げる（公式サイト経由を増やす）と下がる。売上に連動':a.ac==="リース料"?'上のクラス表で直接利益がマイナスの車を減らす。解約・返却の条件は未確認':a.ac==="減価償却費"?'お金は出ていかない費用（帳簿上）。減らす対象外':'未確認（契約・中身を確かめていない）';
+          return '<tr><th>'+esc(F().itkT&&F().itkT(a.ac)?F().itkLbl(a.ac):a.ac)+'</th><td>'+num(a.v)+'</td><td>'+(r>1?'<b class="neg">足りない（'+pc(r)+'）</b>':pc(r)+'減')+'</td><td class="bp-why">'+why+'</td></tr>';}).join('')
+        +'</tbody></table></div>';
+    }
+    {const MT=D.B.MT||{};let sN=0,tN=0;Object.keys(MT).forEach(m=>Object.keys(MT[m]).forEach(k=>{sN+=MT[m][k].s;tN+=MT[m][k].t;}));
+      const sc=k=>BP_CFG.shakenSmall.cls.indexOf(k.split("|")[1])>=0?BP_CFG.shakenSmall.cost:BP_CFG.shakenCost;let sY=0;Object.keys(MT).forEach(m=>Object.keys(MT[m]).forEach(k=>{sY+=MT[m][k].s*sc(k);}));
+      const by=Object.keys(MT).sort().map(m=>{let s=0,t=0;Object.values(MT[m]).forEach(x=>{s+=x.s;t+=x.t;});return mlb(m)+(s?' 車検'+s:'')+(t?' 点検'+t:'');}).join('・');
+      h+='<div class="bp-mg-n">車検・半年点検を支出に入れています（仮置き・税込：車検1回 '+BP_CFG.shakenSmall.cls.join('・')+'クラス（軽・コンパクト）'+num(BP_CFG.shakenSmall.cost)+'円、ほかのクラス '+num(BP_CFG.shakenCost)+'円、半年点検1回 '+num(BP_CFG.tenkenCost)+'円）：'+mlb(BP_CFG.targetFrom)+'〜 車検 '+sN+'台・点検 '+tN+'回＝'+num(sY+tN*BP_CFG.tenkenCost)+'円（'+by+'）。時期は車両マスターの車検満了日・点検期日から。'
+        +(D.B.MTover.length?'満了日が過ぎている車（'+esc(D.B.MTover.join('・'))+'）は来月に車検。':'')+(D.B.MTna.length?'日付の記録がない車（'+esc(D.B.MTna.join('・'))+'）は入っていません（未確認）。':'')+'</div>';}
+    h+='<div class="bp-mg-n">注：台数を増やした車の多くは保険料の記録がなく、保険料がほぼ0円で入っています（未確認）。実際の保険料の分だけ営業利益は少なくなります。</div></div>';
+    return h;
   }
   function proposeHtml(brs){
     const cur=D.cur, prev=F().addYm(cur,-1), blocks=[];
@@ -329,6 +405,7 @@ window.BP=(function(){
           return;}
         K.forEach(ac=>R.push(['　'+esc(ac),sv(g,ac),{t:'sum',c:1},'']));});
       R.push(['【営業利益】（売上−支出合計）',pl("営業利益"),{t:'sum'},'tot pf']);PF=R[R.length-1][1];
+      R.push(['営業利益率（目標 '+(BP_CFG.marginTarget*100)+'%）',o=>{if(!o||o.onlySales)return null;const s=o.pl[tv]["売上高"];return s?o.pl[tv]["営業利益"]/s:null;},{t:'mg',fmt:pct,flag:1},'sub']);
     }else{
       const k=VIEW;
       brBlocks(BR.filter(x=>x[0]===k));
@@ -343,13 +420,14 @@ window.BP=(function(){
     const tot=(def,f,list)=>{const L=list.filter(o=>o&&f(o)!=null);if(!L.length)return null;
       if(def.t==='sum')return L.reduce((s,o)=>s+f(o),0);
       if(def.t==='avgN')return L.reduce((s,o)=>s+f(o),0)/L.length;
+      if(def.t==='mg'){const s=L.reduce((t,o)=>t+o.pl[tv]["売上高"],0);return s?L.reduce((t,o)=>t+o.pl[tv]["営業利益"],0)/s:null;}
       const k=def.k, X=L.filter(o=>o.b&&o.b[k]);if(!X.length)return null;
       if(def.t==='rate'){const ad=X.reduce((s,o)=>s+o.b[k].ad,0);return ad?X.reduce((s,o)=>s+o.b[k].rd,0)/ad:0;}
       if(def.t==='price'){const rd=X.reduce((s,o)=>s+o.b[k].rd,0);return rd?ex(X.reduce((s,o)=>s+o.b[k].sales,0)/rd):0;}
       if(def.t==='pc'){const n=X.reduce((s,o)=>s+o.b[k].n,0);return n?ex(X.reduce((s,o)=>s+o.b[k].sales,0)/n):0;}
       return null;};
     const fmtOf=def=>def.fmt||num;
-    const dfmt=(def,v)=>v==null?'':def.t==='rate'?((v>=0?'+':'−')+(Math.abs(v)*100).toFixed(1)+'pt'):((v>=0?'+':'−')+(def.fmt===cnt?num(Math.abs(v))+'台':def.fmt===dd?num(Math.abs(v))+'日':num(Math.abs(v))));
+    const dfmt=(def,v)=>v==null?'':(def.t==='rate'||def.t==='mg')?((v>=0?'+':'−')+(Math.abs(v)*100).toFixed(1)+'pt'):((v>=0?'+':'−')+(def.fmt===cnt?num(Math.abs(v))+'台':def.fmt===dd?num(Math.abs(v))+'日':num(Math.abs(v))));
     const show3=COLS==="3", kinds=show3?["t","a","d"]:[COLS];
     const KL={t:"目標",a:"実績",d:"差異"};
     const cellsFor=(def,f,i)=>kinds.map(kd=>{const t=T[i]?f(T[i]):null, a=A[i]?f(A[i]):null;
@@ -382,6 +460,7 @@ window.BP=(function(){
       +'<div class="bp-seg" id="bpCols">'+[["3","目標・実績・差異"],["t","目標"],["a","実績"],["d","差異"]].map(([k,l])=>'<button data-c="'+k+'" class="'+(COLS===k?'on':'')+'">'+l+'</button>').join('')+'</div>'
       +'<button class="btn" id="bpReload">🔄 最新に更新</button></div>'
       +'<div class="bp-cards">'+cards+'</div>'
+      +(VIEW==="all"?marginHtml():'')
       +proposeHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW))
       +reviewHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW),ex)
       +inputsHtml(VIEW==="all"?BR:BR.filter(x=>x[0]===VIEW),T)
@@ -418,5 +497,5 @@ window.BP=(function(){
     if(!keep||!RAW)body.innerHTML='<div class="fn-empty">読み込み中…</div>';
     try{D=await load(keep?RAW:null);RAW=D.P;render();}catch(e){console.error(e);body.innerHTML='<div class="fn-empty">読み込めませんでした：'+esc(e.message||e)+'</div>';}
   }
-  return {show,CFG:BP_CFG,_load:load,_render:render,_set:d=>{D=d;},_in:()=>IN};
+  return {show,CFG:BP_CFG,_load:load,_render:render,_set:d=>{D=d;},_in:()=>IN,_row:(m,p)=>monthRow(m,p),_D:()=>D};
 })();
