@@ -195,7 +195,7 @@ window.BP=(function(){
         if(tg&&ct2&&(S2+B.other)/ct2<tg&&S2){const f=(tg*ct2-B.other)/S2;Object.values(X).forEach(x=>x.sales*=f);o.upJ=S2*(f-1);}}
       let SC=0,CC=0;Object.values(X).forEach(x=>{SC+=x.sales;CC+=x.c;});const ct=CC+(B.oc||0);o.prUp=0;
       if(fl.rpb&&ct&&(SC+B.other)/ct<fl.rpb&&SC){const f=(fl.rpb*ct-B.other)/SC;Object.values(X).forEach(x=>x.sales*=f);o.prUp=SC*(f-1);}
-      o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0);
+      o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0);if(Math.abs(o.floorS)<1)o.floorS=0;
       Object.keys(X).forEach(k=>{const x=X[k], y={n:x.p.n,ad:x.ad,rd:x.rd,sales:x.sales,c:x.c};o.b[k]=Object.assign(seg(y),{cap:x.cap,floor:x.floor,bk:x.bk});add(br[B.c[k].br],y);});}
     const dv={BT:{l:0,i:0},HDM:{l:0,i:0}};   // 台数を変えた分のリース料（税別）・保険料
     // 目標は配車表の車を全部稼働として数えた費用（vbAll）を基準に、PL（vb）との差も支出に足す。台数を変えた分は差の台数×クラスの1台平均
@@ -473,6 +473,11 @@ window.BP=(function(){
       // 予約単価（オーナー 2026-12-27「運用台数の下に 予約単価 追加」）＝予約1件あたりの売上（クラスに入った予約の売上÷件数、店舗KPIのクラス別の件数）。目標の件数＝貸出日数÷1予約あたりの平均貸出日数（11・12月の実績）
       R.push(['予約単価（全体＝売上高÷予約件数）',o=>({n:o.pl[tv]['売上高']||0,d:o.ct||0}),'price','b']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>({n:ex(x.sales),d:x.c})),'price','s']));
+      // 稼働率（オーナー 2026-12-27「計画 予約単価の下に稼働率追加」）：内訳サマリと同じ数字（貸出日数÷貸出可能日数）。AA含む・AA除く
+      const exAA=k=>o=>{const x=o.b&&o.b[k], y=o.b&&o.b['BT|AA']||{rd:0,ad:0};return x?{n:x.rd-y.rd,d:x.ad-y.ad}:{n:0,d:0};};
+      R.push(['稼働率（全体・AA含む）',bv('ALL',x=>({n:x.rd,d:x.ad})),'rate','b']);R.push(['　全体（AA除く）',exAA('ALL'),'rate','s']);
+      R.push(['　BUDDICA（AA含む）',bv('BT',x=>({n:x.rd,d:x.ad})),'rate','s']);R.push(['　BUDDICA（AA除く）',exAA('BT'),'rate','s']);
+      R.push(['　HANDYMAN',bv('HDM',x=>({n:x.rd,d:x.ad})),'rate','s']);
       pyRows();
       R.push(['【売上高】',pl("売上高"),'sum','g']);
       BR.forEach(([k,lb])=>R.push([lb,bv(k,x=>ex(x.sales)),'sum','s']));
