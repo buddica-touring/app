@@ -46,6 +46,9 @@ window.BP=(function(){
     // 年間の売上をこの額にそろえる（オーナー 2026-12-27「俺は46台の時と同じ売り上げにすべきと言ってる」）＝46台の計画（v36）の年間売上。台数が増えた分は単価を下げて達成しやすくする。
     // 下げる順：capOrder の1つ目（前年より目標が高い10・11月）から、足りない分は2つ目の月で。着地見込みの月と予約単価の下限（rpbFloor）より下には下げない。null で止める
     salesCap:74895420, capOrder:[[10,11],[3,4,5,6,7,8,9,12]],
+    // 予約単価（全体、売上高÷予約件数）をこの額にする月（オーナー 2026-12-27「10月〜12月 予約単価 27500まであげのためて」）。
+    // 稼働率・台数はそのまま、1日単価だけ動かす。ほかの月は salesCap でそろえた額のまま＝年間の売上はその分 salesCap を上回る
+    rpbSet:{10:27500,11:27500,12:27500},
     mtCostOnlyCls:["AA"],   // このクラスは原価（リース料・保険料）のある車だけ車検・点検を入れる（台数・売上には入れる）
     floorFrom:"2026-12", occFloor:null, rpbFloor:26000,   // 下限：稼働率＝12月の実績（null＝12月の全体の稼働率をそのまま）、予約単価（税込）＝26,000円。0で下限なし
     dpbBase:["2026-10","2026-11","2026-12","2027-01","2027-02","2027-03"], dpbK:100,   // 10〜12月の実績＋1〜3月に入っている予約（12/27時点で件数がまとまっている月）
@@ -238,10 +241,13 @@ window.BP=(function(){
         let S2=0,C2=0;Object.values(X).forEach(x=>{S2+=x.sales;C2+=x.c;});const ct2=C2+(B.oc||0), tg=BP_CFG.rpbTarget[cm];
         if(tg&&ct2&&(S2+B.other)/ct2<tg&&S2){const f=1+((tg*ct2-B.other)/S2-1)*BP_CFG.upJScale;Object.values(X).forEach(x=>x.sales*=f);o.upJ=S2*(f-1);}}
       {let S3=0,C3=0;Object.values(X).forEach(x=>{S3+=x.sales;C3+=x.c;});o._SC=S3;o._ct=C3+(B.oc||0);o.capCut=0;
-        if(!CAPOFF&&!LD){const g=capPlan().g[m];if(g!=null&&g<1){Object.values(X).forEach(x=>x.sales*=g);o.capCut=S3*(1-g);}}}
+        const rs=(BP_CFG.rpbSet||{})[cm];o.rpbSet=0;
+        if(!CAPOFF&&!LD){const g=capPlan().g[m];if(g!=null&&g<1){Object.values(X).forEach(x=>x.sales*=g);o.capCut=S3*(1-g);}
+          // 予約単価をそろえた月は、そろえた後（売上そろえの後）からの増減を別の行に出す
+          if(rs&&o._ct&&S3){const S4=S3-o.capCut, f=(rs*o._ct-B.other)/S4;Object.values(X).forEach(x=>x.sales*=f);o.rpbSet=S4*(f-1);o.rpbSetV=rs;}}}
       let SC=0,CC=0;Object.values(X).forEach(x=>{SC+=x.sales;CC+=x.c;});const ct=CC+(B.oc||0);o.prUp=0;
       if(fl.rpb&&ct&&(SC+B.other)/ct<fl.rpb&&SC){const f=(fl.rpb*ct-B.other)/SC;Object.values(X).forEach(x=>x.sales*=f);o.prUp=SC*(f-1);}
-      o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0)+(o.capCut||0);if(Math.abs(o.floorS)<1)o.floorS=0;
+      o.floorS=LD?0:Object.values(X).reduce((t,x)=>t+x.sales-x.rd0*x.p.price*sIdx(m),0)-(o.upD||0)-(o.upJ||0)+(o.capCut||0)-(o.rpbSet||0);if(Math.abs(o.floorS)<1)o.floorS=0;
       Object.keys(X).forEach(k=>{const x=X[k], y={n:x.p.n,ad:x.ad,rd:x.rd,sales:x.sales,c:x.c};o.b[k]=Object.assign(seg(y),{cap:x.cap,floor:x.floor,bk:x.bk});add(br[B.c[k].br],y);});}
     const dv={BT:{l:0,i:0},HDM:{l:0,i:0}};   // 台数を変えた分のリース料（税別）・保険料
     // 目標は配車表の車を全部稼働として数えた費用（vbAll）を基準に、PL（vb）との差も支出に足す。台数を変えた分は差の台数×クラスの1台平均
@@ -497,7 +503,7 @@ window.BP=(function(){
     const yoyTxt=k=>o=>{const y=pyOf(o,k), v=curRpb(o,k);if(!y||!v)return '–';return yoyFmt(v/y.v,o);};
     // 事業計画は昨対だけ（オーナー 2026-12-27「計画にここ不要 昨対だけ」）、内訳サマリは前年の予約単価も
     const pyRows=()=>{if(sumOnly){R.push(['前年の予約単価（件数）',pyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,pyTxt(k),'txt','s']));}R.push(['昨対（予約単価）',yoyTxt('ALL'),'txt','s']);BR.forEach(([k,lb])=>R.push(['　'+lb,yoyTxt(k),'txt','s']));};
-    const basis=o=>o.m<cur?'実績':o.land?'<b class="bp-tag l">着地見込み</b>':o.capCut>1?'<b class="bp-tag f">単価↓売上そろえ</b>':(o.upD||o.upJ)?'<b class="bp-tag u">単価↑'+(o.upJ?'見立て':'データ')+'</b>':(o.prUp||o.occUp)?'<b class="bp-tag f">下限↑'+(o.occUp?'稼働':'')+(o.prUp?'単価':'')+'</b>':'観光の波';
+    const basis=o=>o.m<cur?'実績':o.land?'<b class="bp-tag l">着地見込み</b>':o.rpbSetV?'<b class="bp-tag u">予約単価'+num(o.rpbSetV)+'</b>':o.capCut>1?'<b class="bp-tag f">単価↓売上そろえ</b>':(o.upD||o.upJ)?'<b class="bp-tag u">単価↑'+(o.upJ?'見立て':'データ')+'</b>':(o.prUp||o.occUp)?'<b class="bp-tag f">下限↑'+(o.occUp?'稼働':'')+(o.prUp?'単価':'')+'</b>':'観光の波';
     // 根拠（mix のみ。オーナー 同日「事業計画のエビデンスとして」「単価 稼働率 台数」）：目標の売上＝台数×日数×貸出できる割合×稼働率×1日単価×月の倍率
     const ev=k=>{const c=D.B.c[k];if(!c)return {};const x=IN[k]||{}, bm=BP_CFG.base.map(mlb).join('・'), p=par(k);
       return {t:'売上＝台数×日数'+(c.avail<0.999?'×貸出できる割合 '+pct(c.avail):'')+'×稼働率×稼働率の月の倍率（上限100%）×1日単価×単価の月の倍率'+(()=>{const f=[];D.M.forEach(m=>{if(m<D.cur)return;const o=monthRow(m,true).b[k];if(o&&o.cap)f.push(mlb(m)+'は100%で頭打ち');if(o&&o.floor)f.push(mlb(m)+'は予約済み'+Math.round(o.bk)+'日に合わせた');});return f.length?'<br><b class="neg">'+f.join('・')+'</b>':'';})(),
@@ -539,6 +545,7 @@ window.BP=(function(){
       R.push(['未配車・予約外売上',o=>ex(o.other||0),'sum','s']);
       if(P.some(o=>o.upD||o.upJ)){R.push(['└ うち8〜11月の単価の上乗せ（データ分 ×'+BP_CFG.priceUpData+'）',o=>ex(o.upD||0),'sum','s']);R.push(['└ うち8〜11月の単価の上乗せ（見立て分）',o=>ex(o.upJ||0),'sum','s']);}
       if(P.some(o=>o.capCut>1))R.push(['└ うち46台の時の売上（'+num(BP_CFG.salesCap)+'）にそろえて下げた分',o=>ex(-(o.capCut||0)),'sum','s']);
+      if(P.some(o=>o.rpbSetV))R.push(['└ うち予約単価を目安（'+Object.keys(BP_CFG.rpbSet).map(k=>k+'月').join('・')+' '+num(Object.values(BP_CFG.rpbSet)[0])+'円）にした分',o=>ex(o.rpbSet||0),'sum','s']);
       if(P.some(o=>o.occUp||o.prUp)){R.push(['└ うち下限で引き上げた分（稼働率・予約単価の下限）',o=>ex(o.floorS||0),'sum','s']);}
       F().SP_GRP.forEach(([g,lb])=>{const kk={};P.forEach(o=>Object.keys(o.sp.G[g]||{}).forEach(ac=>kk[ac]=(kk[ac]||0)+Math.abs(o.sp.G[g][ac].i)));
         const K=F().spKeys(g,Object.keys(kk).sort((x,y)=>kk[y]-kk[x])).filter(ac=>kk[ac]);if(!K.length)return;
