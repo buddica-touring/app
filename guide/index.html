@@ -1367,7 +1367,10 @@ function chatPaint(){var b=q('#bvlog');if(b){b.innerHTML=CHAT.map(function(m){va
   var nb=q('#bvnav [data-k="ask"]');if(nb){var dt=nb.querySelector('.bvdot');var on=lastIsStaff();if(on&&!dt){dt=document.createElement('i');dt.className='bvdot';nb.appendChild(dt);}if(dt)dt.hidden=!on;}
   if(TABV==='home')paintHome();}
 async function chatLoad(){if(!CHON)return;if(CHDEMO){if(!CHAT.length)CHAT=[{who:'cust',body:'チャイルドシートを1つ追加できますか？',at:new Date(Date.now()-50*60e3).toISOString()},{who:'staff',body:'ご連絡ありがとうございます。1つご用意できます。当日お車に取り付けてお渡しします。',at:new Date(Date.now()-20*60e3).toISOString()}];chatPaint();return;}
-  var x=await rpc('bt_guide2_extra',{p_token:TOKEN});if(x&&Array.isArray(x.chat)){CHAT=x.chat;chatPaint();}}
+  var x=await rpc('bt_guide2_extra',{p_token:TOKEN});if(x&&Array.isArray(x.chat)){CHAT=x.chat;chatPaint();chatSeen(x.chat);}}
+// ★2026-12-28 「連絡」を開いて見ている間だけ、スタッフのメッセージに「読んだ」印を付ける（未読30分の再通知を止めるため。表示は変えない）
+var SEENAT='';
+function chatSeen(c){try{if((typeof RO!=='undefined'&&RO)||(typeof STAFF!=='undefined'&&STAFF))return;if(TABV!=='ask'||document.visibilityState!=='visible')return;var l=null;for(var i=c.length-1;i>=0;i--){if(c[i].who==='staff'){l=c[i];break;}}if(!l||SEENAT===l.at)return;SEENAT=l.at;fetch(BT_URL+'/functions/v1/bt-guide-seen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:TOKEN})}).catch(function(){SEENAT='';});}catch(e){}}
 async function chatSend(){var tx=q('#bvctx'),bt=q('#bvcsend'),mg=q('#bvcmsg');var v=(tx.value||'').trim();if(!v)return;if(typeof RO!=='undefined'&&RO&&!CHDEMO)return;
   bt.disabled=true;mg.className='bvcmsg';mg.textContent='';
   if(CHDEMO){CHAT=CHAT.concat([{who:'cust',body:v,at:new Date().toISOString()}]);tx.value='';mg.className='bvcmsg ok';mg.textContent=t('chatSent');chatPaint();bt.disabled=false;return;}
