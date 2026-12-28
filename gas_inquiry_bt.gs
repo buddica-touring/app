@@ -7,7 +7,7 @@
  *   3. 未対応2時間超アラート → Slack #operation（30分おき・Bot API）
  */
 
-const INQUIRY_SB_URL  = 'https://ggqugvyskyiblxiycpci.supabase.co';
+const INQUIRY_SB_URL  = 'https://ggqugvyskyiblxiycpci.supabase.co/functions/v1/bt-inquiry-gw'; // ★2026-12-29 古い鍵が12/19に止まった→取り込み専用の口を合言葉で通る（代表OK）
 const REPLY_FROM_NAME = 'BUDDICA TOURISM 高松空港店';
 const REPLY_FROM_ADDR = 'reserve.touring@buddica.co.jp';
 
@@ -167,7 +167,7 @@ function importInquiryEmails_() {
   const processed = JSON.parse(props[STORE_KEY] || '{}');
   const seen      = new Set(Object.keys(processed));
 
-  const query = 'to:reserve.touring@buddica.co.jp newer_than:2d -in:sent -in:drafts -in:trash';
+  const query = 'to:reserve.touring@buddica.co.jp newer_than:' + (Date.now() < Date.parse('2026-12-29T06:00:00Z') ? '12d' : '2d') + ' -in:sent -in:drafts -in:trash'; // ★2026-12-29 12/19以降の取りこぼしを当日だけ拾い直す
   let threads;
   try { threads = GmailApp.search(query, 0, 200); }
   catch(e) { console.error('Gmail検索エラー:', e.message); return 0; }
@@ -419,11 +419,21 @@ function debugImport() {
 // ヘルパー
 // ========================================
 function sbHeaders_(key) {
+  // ★2026-12-29 鍵は使わない。bt-inquiry-gw の合言葉（このGASが自分で作り1回だけ登録）で通る
   return {
     'Content-Type':  'application/json',
-    'apikey':        key,
-    'Authorization': `Bearer ${key}`,
+    'x-gw-secret':   btGwSecret_(),
   };
+}
+function btGwSecret_() {
+  const P = PropertiesService.getScriptProperties();
+  let s = P.getProperty('GW_SECRET');
+  if (s) return s;
+  s = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  const r = UrlFetchApp.fetch(INQUIRY_SB_URL + '/register', { method: 'post', contentType: 'application/json', payload: JSON.stringify({ secret: s }), muteHttpExceptions: true });
+  if (r.getResponseCode() === 200) { P.setProperty('GW_SECRET', s); return s; }
+  console.error('GW register failed: ' + r.getResponseCode());
+  return '';
 }
 
 function extractField_(body, fieldName) {
@@ -635,7 +645,37 @@ function setupTriggers() {
 
 function runImport() {
   importInquiryEmails_();
+  try { btCaptureReplies_(); } catch (e) { console.error('[reply] ' + e.message); } // ★2026-12-29 Gmailで直接返した文も残す
   hbWrite_('inquiry_import');
+}
+// ★2026-12-29 代表OK「高松の返事の文を自動で残す」：店のアドレスから送った返事を、まだ返事の文が無い同じお客様の問い合わせに残す（アプリから送った分はアプリが既に残している）
+function btCaptureReplies_() {
+  const P = PropertiesService.getScriptProperties();
+  const done = JSON.parse(P.getProperty('INQ_REPLY_SEEN') || '{}');
+  const threads = GmailApp.search('from:' + REPLY_FROM_ADDR + ' in:sent newer_than:12d', 0, 100);
+  let n = 0;
+  for (const th of threads) {
+    for (const msg of th.getMessages()) {
+      const id = msg.getId();
+      if (done[id]) continue;
+      if (String(msg.getFrom()).toLowerCase().indexOf(REPLY_FROM_ADDR) < 0) continue;
+      const to = (String(msg.getTo()).match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [])[0];
+      done[id] = Date.now();
+      if (!to || /buddica\.co\.jp$/i.test(to)) continue;
+      const sent = msg.getDate().toISOString();
+      const q = `${INQUIRY_SB_URL}/rest/v1/bt_inquiries?email=eq.${encodeURIComponent(to.toLowerCase())}&reply_content=is.null&received_at=lt.${encodeURIComponent(sent)}&select=id&order=received_at.desc&limit=1`;
+      const r = UrlFetchApp.fetch(q, { headers: sbHeaders_(''), muteHttpExceptions: true });
+      const row = r.getResponseCode() === 200 ? (JSON.parse(r.getContentText())[0] || null) : null;
+      if (!row) continue;
+      const body = String(msg.getPlainBody() || '').split(/\n(?:>|.*wrote:|.*\d{4}年\d{1,2}月\d{1,2}日.*:$)/)[0].trim().slice(0, 4000);
+      if (!body) continue;
+      UrlFetchApp.fetch(`${INQUIRY_SB_URL}/rest/v1/bt_inquiries?id=eq.${row.id}`, { method: 'patch', headers: { ...sbHeaders_(''), 'Prefer': 'return=minimal' }, payload: JSON.stringify({ reply_content: body, status: 'replied' }), muteHttpExceptions: true });
+      n++;
+    }
+  }
+  const keep = {}; const cut = Date.now() - 20 * 86400000; Object.keys(done).forEach(k => { if (done[k] > cut) keep[k] = done[k]; });
+  P.setProperty('INQ_REPLY_SEEN', JSON.stringify(keep));
+  if (n) console.log('返事の文を残した: ' + n);
 }
 
 function hbWrite_(key) {
