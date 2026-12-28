@@ -150,7 +150,10 @@ window.BP=(function(){
   let FIX=null, FIX_TRY=false;
   function snapPlan(){const keep=SCN, out={at:new Date().toISOString()};
     try{Object.keys(BP_CFG.scenarios).forEach(k=>{setScn(k);const t={};D.M.forEach(m=>{const p=monthRow(m,true), A=p.b['BT|AA']||{rd:0,ad:0};
-      t[m]={s:Math.round(p.pl.inc["売上高"]||0),pf:Math.round(p.pl.inc["営業利益"]||0),n:p.b.ALL.n,o1:p.b.ALL.ad?p.b.ALL.rd/p.b.ALL.ad:0,o2:(p.b.ALL.ad-A.ad)?(p.b.ALL.rd-A.rd)/(p.b.ALL.ad-A.ad):0,c:p.ct||0};});out[k]=t;});}
+      t[m]={s:Math.round(p.pl.inc["売上高"]||0),pf:Math.round(p.pl.inc["営業利益"]||0),n:p.b.ALL.n,o1:p.b.ALL.ad?p.b.ALL.rd/p.b.ALL.ad:0,o2:(p.b.ALL.ad-A.ad)?(p.b.ALL.rd-A.rd)/(p.b.ALL.ad-A.ad):0,c:p.ct||0,
+        // ★2026-12-28 代表「計算した計画を表に残す」（オムニが読む）：PLの全科目（税込）とクラス別の台数・売上も一緒に残す。比べる画面は s/pf/n/o1/o2/c だけを使うので表示は変わらない
+        pl:Object.fromEntries(Object.entries(p.pl.inc||{}).map(([q,v])=>[q,Math.round(+v||0)])),
+        cls:Object.fromEntries(Object.entries(p.b||{}).filter(([q])=>q!=="ALL").map(([q,v])=>[q,{n:v.n||0,s:Math.round(+v.sales||0),c:v.c||0}]))};});out[k]=t;});}
     finally{setScn(keep);}return out;}
   async function saveFix(){
     if(RO||!IN_READY)throw Error("not ready");const fx=snapPlan();
