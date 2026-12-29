@@ -210,6 +210,11 @@ body.bv3>button[aria-label="再読み込み"]{display:none!important}
 .bvlog .c{align-self:flex-end;background:#FDE9DB;color:#3a2a1c;border-bottom-right-radius:4px}
 .bvlog .s{align-self:flex-start;background:#F2F4F8;color:#0F1A33;border-bottom-left-radius:4px}
 .bvlog .s b{display:block;font-size:12px;color:#c85a12;margin-bottom:2px}
+/* 12/29 チャットの画像（ほかの店と同じく送れる・見られる） */
+.bvlog .m img{display:block;width:100%;max-width:220px;border-radius:10px;margin-top:6px;background:#e9ecf1;min-height:60px}
+.bvcrow{display:flex;gap:8px;margin-top:8px}.bvcrow .bvsend{margin-top:0;flex:1}
+.bvpic{flex:0 0 auto;min-height:52px;padding:0 16px;border:2px solid #ee6a1c;background:#fff;color:#ee6a1c;border-radius:12px;font-size:16px;font-weight:800}
+.bvpv{display:flex;gap:8px;margin-top:8px}.bvpv:empty{display:none}.bvpv span{position:relative}.bvpv img{width:72px;height:72px;object-fit:cover;border-radius:8px}.bvpv button{position:absolute;top:-6px;right:-6px;background:#333;color:#fff;border:0;border-radius:10px;width:22px;height:22px;font-size:13px;line-height:22px;padding:0}
 .bvchat textarea{width:100%;box-sizing:border-box;min-height:84px;border:1.5px solid #d5dae3;border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;resize:vertical}
 .bvchat .bvsend{margin-top:8px;width:100%;min-height:52px;border:0;border-radius:12px;background:#ee6a1c;color:#fff;font-size:17px;font-weight:800}
 .bvchat .bvsend:disabled{opacity:.5}
@@ -1306,7 +1311,7 @@ var W={
  steps:{ja:['準備','前日','受け取り','利用中','返す日','完了'],en:['Prep','Eve','Pickup','Driving','Return','Done'],zh:['準備','前一天','取車','使用中','還車日','完成'],ko:['준비','전날','수령','이용 중','반납일','완료']},
  chatH:{ja:'チャットで連絡',en:'Message us',zh:'用訊息聯絡',ko:'메시지로 연락'},
  chatN:{ja:'営業時間（9:00〜19:00）にスタッフがお返事します。お返事はこのページに届き、メールでもお知らせします。お急ぎの方はお電話ください。',en:'Our staff replies during business hours (9:00–19:00). Replies appear on this page and we also let you know by email. For urgent matters, please call.',zh:'工作人員於營業時間（9:00〜19:00）回覆。回覆會顯示在此頁面，並以電子郵件通知您。緊急時請來電。',ko:'영업시간(9:00~19:00)에 직원이 답변합니다. 답변은 이 페이지에 도착하며 이메일로도 알려 드립니다. 급한 경우 전화해 주세요.'},
- chatPh:{ja:'メッセージを入力',en:'Type a message',zh:'輸入訊息',ko:'메시지 입력'},chatSend:{ja:'送る',en:'Send',zh:'送出',ko:'보내기'},
+ chatPh:{ja:'メッセージを入力',en:'Type a message',zh:'輸入訊息',ko:'메시지 입력'},chatSend:{ja:'送る',en:'Send',zh:'送出',ko:'보내기'},chatImg:{ja:'画像',en:'Photo',zh:'圖片',ko:'사진'},chatImgErr:{ja:'画像を送れませんでした。別の画像でもう一度お試しください。',en:'Could not send the photo. Please try another one.',zh:'無法傳送圖片，請換一張再試。',ko:'사진을 보내지 못했습니다. 다른 사진으로 다시 시도해 주세요.'},
  chatStaff:{ja:'スタッフ',en:'Staff',zh:'工作人員',ko:'직원'},chatSent:{ja:'送りました。スタッフがお返事します',en:'Sent. Our staff will reply.',zh:'已送出。工作人員將回覆您。',ko:'보냈습니다. 직원이 답변드립니다.'},
  chatErr:{ja:'送れませんでした。お電話でご連絡ください',en:'Could not send. Please call us.',zh:'無法送出。請來電聯絡。',ko:'보내지 못했습니다. 전화로 연락해 주세요.'},
  chatMany:{ja:'送信が多すぎます。しばらくしてからお送りください',en:'Too many messages. Please try again later.',zh:'訊息過多，請稍後再試。',ko:'메시지가 너무 많습니다. 잠시 후 다시 보내 주세요.'},
@@ -1362,7 +1367,7 @@ function hm2(a){if(!a)return '';var d=new Date(Date.parse(a)+9*3600e3).toISOStri
 var SEENK='bt_chat_seen_'+(TOKEN||'demo');function seenAt(){try{return localStorage.getItem(SEENK)||'';}catch(_){return '';}}
 function lastIsStaff(){var m=CHAT,l=m.length?m[m.length-1]:null;return !!(l&&l.who==='staff'&&String(l.at||'')>seenAt());}
 function markSeen(){var l=CHAT.length?CHAT[CHAT.length-1]:null;if(l&&l.who==='staff')try{localStorage.setItem(SEENK,String(l.at||''));}catch(_){}}
-function chatPaint(){var b=q('#bvlog');if(b){b.innerHTML=CHAT.map(function(m){var st=m.who==='staff';return '<div class="m '+(st?'s':'c')+'">'+(st?'<b class="bvt-cs">'+t('chatStaff')+'</b>':'')+esc2(m.body||(m.kind==='arrived'?'空港に着きました':m.kind==='late'?'少し遅れます':''))+'<small>'+esc2(hm2(m.at))+'</small></div>';}).join('');b.scrollTop=b.scrollHeight;}
+function chatPaint(){var b=q('#bvlog');if(b){b.innerHTML=CHAT.map(function(m){var st=m.who==='staff';return '<div class="m '+(st?'s':'c')+'">'+(st?'<b class="bvt-cs">'+t('chatStaff')+'</b>':'')+esc2(m.body||(m.kind==='arrived'?'空港に着きました':m.kind==='late'?'少し遅れます':''))+(m.img?'<img data-bimg="'+esc2(m.img)+'" alt=""'+(BIMG[m.img]?' src="'+esc2(BIMG[m.img])+'"':'')+'>':'')+'<small>'+esc2(hm2(m.at))+'</small></div>';}).join('');b.scrollTop=b.scrollHeight;bimgLoad();}
   if(TABV==='ask')markSeen();
   var nb=q('#bvnav [data-k="ask"]');if(nb){var dt=nb.querySelector('.bvdot');var on=lastIsStaff();if(on&&!dt){dt=document.createElement('i');dt.className='bvdot';nb.appendChild(dt);}if(dt)dt.hidden=!on;}
   if(TABV==='home')paintHome();}
@@ -1371,19 +1376,29 @@ async function chatLoad(){if(!CHON)return;if(CHDEMO){if(!CHAT.length)CHAT=[{who:
 // ★2026-12-28 「連絡」を開いて見ている間だけ、スタッフのメッセージに「読んだ」印を付ける（未読30分の再通知を止めるため。表示は変えない）
 var SEENAT='';
 function chatSeen(c){try{if((typeof RO!=='undefined'&&RO)||(typeof STAFF!=='undefined'&&STAFF))return;if(TABV!=='ask'||document.visibilityState!=='visible')return;var l=null;for(var i=c.length-1;i>=0;i--){if(c[i].who==='staff'){l=c[i];break;}}if(!l||SEENAT===l.at)return;SEENAT=l.at;fetch(BT_URL+'/functions/v1/bt-guide-seen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:TOKEN})}).catch(function(){SEENAT='';});}catch(e){}}
-async function chatSend(){var tx=q('#bvctx'),bt=q('#bvcsend'),mg=q('#bvcmsg');var v=(tx.value||'').trim();if(!v)return;if(typeof RO!=='undefined'&&RO&&!CHDEMO)return;
+/* 12/29 画像：置き場は非公開。見るときは bt-guide-media で1時間の鍵つきURLにする（この予約の画像だけ） */
+var BIMG={},BPIC='';
+async function bimgLoad(){if(CHDEMO||!TOKEN)return;var want=[];document.querySelectorAll('#bvlog img[data-bimg]:not([src])').forEach(function(e){var k=e.getAttribute('data-bimg');if(BIMG[k]===undefined&&want.indexOf(k)<0)want.push(k);});
+  if(want.length){want.forEach(function(k){BIMG[k]='';});try{var r=await fetch(BT_URL+'/functions/v1/bt-guide-media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cust_sign',token:TOKEN,paths:want})});var j=await r.json();if(j&&j.urls)Object.keys(j.urls).forEach(function(k){BIMG[k]=j.urls[k]||'';});}catch(e){}}
+  document.querySelectorAll('#bvlog img[data-bimg]:not([src])').forEach(function(e){var u=BIMG[e.getAttribute('data-bimg')];if(u){e.src=u;e.onclick=function(){window.open(u,'_blank','noopener');};}});}
+function bpicShow(){var v=q('#bvpv');if(!v)return;v.innerHTML=BPIC?'<span><img src="'+BPIC+'" alt=""><button type="button" aria-label="x" onclick="bvPicClear()">×</button></span>':'';}
+window.bvPicClear=function(){BPIC='';bpicShow();};
+function bpicPick(f){if(!f||!/^image\//.test(f.type||''))return;var fr=new FileReader();fr.onload=function(){var im=new Image();im.onload=function(){var M=1600,w=im.width,h=im.height,k=Math.min(1,M/Math.max(w,h));var cv=document.createElement('canvas');cv.width=Math.round(w*k);cv.height=Math.round(h*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);BPIC=cv.toDataURL('image/jpeg',0.85);bpicShow();};im.onerror=function(){var mg=q('#bvcmsg');if(mg){mg.className='bvcmsg';mg.textContent=t('chatImgErr');}};im.src=fr.result;};fr.readAsDataURL(f);}
+async function chatSend(){var tx=q('#bvctx'),bt=q('#bvcsend'),mg=q('#bvcmsg');var v=(tx.value||'').trim();if(!v&&!BPIC)return;if(typeof RO!=='undefined'&&RO&&!CHDEMO)return;
   bt.disabled=true;mg.className='bvcmsg';mg.textContent='';
   if(CHDEMO){CHAT=CHAT.concat([{who:'cust',body:v,at:new Date().toISOString()}]);tx.value='';mg.className='bvcmsg ok';mg.textContent=t('chatSent');chatPaint();bt.disabled=false;return;}
-  var r=await rpc('bt_guide_chat_send',{p_token:TOKEN,p_body:v,p_kind:'chat'});
-  if(r&&r.ok){tx.value='';mg.className='bvcmsg ok';mg.textContent=t('chatSent');await chatLoad();}
+  var r;if(BPIC){try{r=await (await fetch(BT_URL+'/functions/v1/bt-guide-media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'cust_send',token:TOKEN,body:v,image:BPIC})})).json();}catch(e){r=null;}if(r&&r.error==='image_failed'){mg.textContent=t('chatImgErr');bt.disabled=false;return;}}
+  else r=await rpc('bt_guide_chat_send',{p_token:TOKEN,p_body:v,p_kind:'chat'});
+  if(r&&r.ok){tx.value='';BPIC='';bpicShow();mg.className='bvcmsg ok';mg.textContent=t('chatSent');await chatLoad();}
   else{mg.textContent=t(r&&r.error==='too_many'?'chatMany':r&&(r.error==='closed'||r.error==='cancelled')?'chatClosed':'chatErr');}
   bt.disabled=false;}
 window.bvChatSend=chatSend;
 function chatBuild(){CHON=chatOn();if(!CHON)return;
   var c=document.createElement('section');c.className='bvc bvchat';c.id='bvchat';
-  c.innerHTML='<h2>'+ic('chat')+'<span class="bvt-ch">'+t('chatH')+'</span></h2><div class="bvnote bvt-cn">'+t('chatN')+'</div><div class="bvlog" id="bvlog"></div><textarea id="bvctx" maxlength="500"></textarea><button class="bvsend bvt-cs2" id="bvcsend" onclick="bvChatSend()">'+t('chatSend')+'</button><div class="bvcmsg" id="bvcmsg"></div>';
+  c.innerHTML='<h2>'+ic('chat')+'<span class="bvt-ch">'+t('chatH')+'</span></h2><div class="bvnote bvt-cn">'+t('chatN')+'</div><div class="bvlog" id="bvlog"></div><textarea id="bvctx" maxlength="500"></textarea><div class="bvpv" id="bvpv"></div><div class="bvcrow"><button type="button" class="bvpic" id="bvcpic">📷 <span class="bvt-ci">'+t('chatImg')+'</span></button><button class="bvsend bvt-cs2" id="bvcsend" onclick="bvChatSend()">'+t('chatSend')+'</button></div><input type="file" id="bvcfile" accept="image/*" hidden><div class="bvcmsg" id="bvcmsg"></div>';
   var h=q('#bvp-ask .bvh1');h.after(c);q('#bvctx').placeholder=t('chatPh');
-  if(typeof RO!=='undefined'&&RO&&!CHDEMO){q('#bvctx').disabled=true;q('#bvcsend').disabled=true;}
+  q('#bvcpic').onclick=function(){q('#bvcfile').click();};q('#bvcfile').onchange=function(){bpicPick(this.files&&this.files[0]);this.value='';};
+  if(typeof RO!=='undefined'&&RO&&!CHDEMO){q('#bvctx').disabled=true;q('#bvcsend').disabled=true;q('#bvcpic').disabled=true;}
   var o=document.createElement('div');o.className='bvlh bvt-or';o.style.margin='18px 2px 0';o.textContent=t('orTel');c.after(o);
   chatLoad();setInterval(function(){if(TABV==='ask'||TABV==='home')chatLoad();},10000);}
 function q(s){return document.querySelector(s);}
@@ -1441,7 +1456,7 @@ function build(){
 function relabel(){var b=q('#bvlang');if(b)b.textContent={ja:'日本語',en:'EN',zh:'繁體',ko:'한국어'}[L()];
   document.querySelectorAll('.bvt-home').forEach(function(e){e.textContent=t('home');});
   document.querySelectorAll('.bvt-tab,.bvt-nav').forEach(function(e){e.textContent=t('tabs')[+e.dataset.i];});
-  var m={'.bvt-ch':'chatH','.bvt-cn':'chatN','.bvt-cs':'chatStaff','.bvt-cs2':'chatSend','.bvt-or':'orTel','.bvt-chg':'chgNote','.bvt-tb':'telBig','.bvt-tbs':'telBigSub','.bvt-lb':'lineBig','.bvt-sos':'sos','.bvt-soss':'sosSub'};Object.keys(m).forEach(function(s){document.querySelectorAll(s).forEach(function(e){e.textContent=t(m[s]);});});
+  var m={'.bvt-ch':'chatH','.bvt-cn':'chatN','.bvt-cs':'chatStaff','.bvt-cs2':'chatSend','.bvt-ci':'chatImg','.bvt-or':'orTel','.bvt-chg':'chgNote','.bvt-tb':'telBig','.bvt-tbs':'telBigSub','.bvt-lb':'lineBig','.bvt-sos':'sos','.bvt-soss':'sosSub'};Object.keys(m).forEach(function(s){document.querySelectorAll(s).forEach(function(e){e.textContent=t(m[s]);});});
   var ct=q('#bvctx');if(ct)ct.placeholder=t('chatPh');
   if(TABV==='home')paintHome();}
 // デモで段階を見る（?demo=…&ph=prep|eve|go|using|back|after）。本物の予約には効かない
