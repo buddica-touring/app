@@ -9,7 +9,7 @@
   var REF=(me&&me.getAttribute('data-ref'))||'ckrxttbnawkclshczsia';
   var KEY=(me&&me.getAttribute('data-key'))||'sb_publishable_aTVhlY0YD-5BBfI03ZNnsg_MzO_vsIe';
   var SB='https://'+REF+'.supabase.co';
-  var REASONS=['近くにいた','その時間が空いた','車・バスの免許','本人の希望・休み','お客様の都合','その他'];
+  var REASONS=['前後の仕事の続き（同じ車・場所）','帰り道・移動のついで','近くにいた・手が空いた','時間がずれた（便・前の仕事の延び）','社員・責任者が要る','免許（バス・車）','仕事の量をならす','休み・遅刻','お客様の都合（時間・人数・荷物）','その他'];
   var _fetch=window.fetch.bind(window);
   var shown={}, busy=false, timer=null;
   try{ shown=JSON.parse(sessionStorage.getItem('__ar_seen')||'{}')||{}; }catch(e){}
