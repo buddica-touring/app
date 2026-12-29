@@ -4771,6 +4771,7 @@ function autoAssign(reservations,vehicles,existingFleet,maintenance){
       _reasons[r.id]=_bl?`${_bl}の${cls}クラス対象車がありません（未登録 or 全て他ブランド運用車）`:`クラス"${cls}"の車両が登録されていません`;
       return;
     }
+    const _px=+r.people||0;if(_px>0)candidates=candidates.filter(v=>!(+v.seats>0&&+v.seats<_px)); // ★2026-12-29 nosh: 定員(seats)<人数の車は自動配車の候補から外す（人数・定員が不明/0は従来どおり・手動配車は制限なし）
     let allTried=[];
     // ① preferVcがある場合: 指定車種を最優先（コード前方一致 or ナンバー完全一致＝RC AA車種指定の直接配車）
     if(pvc){
@@ -25389,7 +25390,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.652-BT";
+const APP_VERSION="v1.0.653-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
