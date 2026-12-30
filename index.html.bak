@@ -15746,7 +15746,7 @@ function MemoBox({today}){
     const loadRefund=async()=>{
       try{
         const{data,error}=await sb.from("bt_jalan_payments")
-          .select("reservation_id,customer_name,amount,status,paid_at,cancelled_at,square_payment_url,lend_date,return_date")
+          .select("id,reservation_id,customer_name,amount,status,paid_at,cancelled_at,square_payment_url,lend_date,return_date")
           .not("paid_at","is",null)
           .not("cancelled_at","is",null)
           .neq("status","refunded")
@@ -15861,6 +15861,13 @@ function MemoBox({today}){
                 </div>
               </div>
               {r.square_payment_url&&<a href={r.square_payment_url} target="_blank" rel="noopener" style={{fontSize:10,fontWeight:700,color:"#fff",background:"#7c3aed",padding:"4px 10px",borderRadius:6,textDecoration:"none",whiteSpace:"nowrap"}}>🔗 Square</a>}
+              <button onClick={async()=>{
+                if(!sb||!r.id)return;
+                if(!window.confirm((r.customer_name||"")+" 様 "+r.reservation_id+" ¥"+(r.amount||0).toLocaleString()+"\nSquareで返金を済ませましたか？\n「OK」で返金済にします（この一覧から消えます）"))return;
+                const{data:u,error:ue}=await sb.from("bt_jalan_payments").update({status:"refunded",refunded_at:new Date().toISOString()}).eq("id",r.id).select("id");
+                if(ue||!u||!u.length){alert("返金済にできませんでした"+(ue?"："+ue.message:""));return;}
+                setRefundPending(a=>a.filter(x=>x.id!==r.id));
+              }} style={{fontSize:10,fontWeight:700,color:"#7c3aed",background:"#fff",border:"1px solid #7c3aed",padding:"4px 10px",borderRadius:6,cursor:"pointer",whiteSpace:"nowrap"}}>✅ 返金済にする</button>
             </div>;
           })}
           <div style={{fontSize:9,color:"#7c3aed",marginTop:6,paddingTop:6,borderTop:"1px dashed #d8b4fe"}}>
@@ -25391,7 +25398,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.654-BT";
+const APP_VERSION="v1.0.655-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
