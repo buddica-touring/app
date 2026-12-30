@@ -15846,6 +15846,7 @@ function MemoBox({today}){
           </div>
           {refundPending.map((r,i)=>{
             const cancelDays=r.cancelled_at?Math.floor((new Date()-new Date(r.cancelled_at))/86400000):null;
+            const paidDay=r.paid_at?(String(r.paid_at).length<=10?String(r.paid_at):new Date(new Date(r.paid_at).getTime()+9*3600000).toISOString().slice(0,10)):null;
             return <div key={"rf"+i} style={{display:"flex",alignItems:"center",gap:8,marginBottom:4,padding:"7px 10px",borderRadius:8,background:"#fff",border:"1px solid #e9d5ff"}}>
               <span style={{fontSize:12,flexShrink:0}}>💸</span>
               <div style={{flex:1,minWidth:0}}>
@@ -15853,7 +15854,7 @@ function MemoBox({today}){
                   {r.customer_name||"—"} 様　<span style={{fontFamily:"monospace",fontSize:11}}>{r.reservation_id}</span>
                 </div>
                 <div style={{fontSize:10,color:"#6b21a8",marginTop:2}}>
-                  ¥{(r.amount||0).toLocaleString()} / 利用予定 {r.lend_date}〜{r.return_date}
+                  ¥{(r.amount||0).toLocaleString()} / {paidDay&&<b style={{color:"#581c87"}}>入金日 {paidDay}</b>}{paidDay&&" / "}利用予定 {r.lend_date}〜{r.return_date}
                   {cancelDays!==null&&<span style={{marginLeft:6,fontWeight:800,color:cancelDays>=3?"#dc2626":"#7c3aed"}}>
                     {cancelDays===0?"本日キャンセル":"キャンセル"+cancelDays+"日経過"}
                   </span>}
@@ -25390,7 +25391,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.653-BT";
+const APP_VERSION="v1.0.654-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
