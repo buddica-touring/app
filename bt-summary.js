@@ -111,6 +111,12 @@ window.BTSUM=(function(){
   }
   function landing(T){
     landT=T; if(landMsg)landPaint();
+    // 2027-01-01 nosh「着地見込み動かない」：Chrome は別サイトの iframe（KPI画面）にKPI画面側のログインを渡さないため、iframe はログイン画面で止まっていた。
+    // iframe から着地見込みの読み取り関数（下の6つだけ）を頼まれたら、このページ自身のログインで読んで結果だけ返す（入場券は渡さない・ログイン設定は変えない）
+    if(!window._bsLandRpc){window._bsLandRpc=1;const OKF={bt_mtg_h2:1,bt_mtg_pace:1,bt_mtg_trend:1,bt_mtg_free:1,mtg_fc:1,mtg_fc_next:1};
+      window.addEventListener('message',async e=>{if(e.origin!=='https://nosh2318.github.io')return;const fr=document.getElementById('bsLandFr');if(!fr||e.source!==fr.contentWindow)return;const d=e.data;if(!d||d.type!=='bt-rpc'||!OKF[d.fn])return;
+        let r;try{const {data,error}=await sb.rpc(d.fn,(d.args&&typeof d.args==='object')?d.args:{});r=error?{ok:false,status:400}:{ok:true,data};}catch(x){r={ok:false,status:500};}
+        try{e.source.postMessage({type:'bt-rpc-res',id:d.id,ok:r.ok,status:r.status||200,data:r.data},e.origin);}catch(x){}});}
     if(!window._bsLandOn){window._bsLandOn=1;window.addEventListener('message',e=>{if(e.origin!=='https://nosh2318.github.io')return;const d=e.data;if(!d||d.type!=='hdm-land'||d.store!=='bt'||!d.mon)return;if(landMsg&&landMsg.ready&&!d.ready)return;landMsg=d;landPaint();});}
     const old=document.getElementById('bsLandFr'); if(old)old.remove(); if(landMsg)landMsg.ready=false;
     const f=document.createElement('iframe'); f.id='bsLandFr'; f.setAttribute('aria-hidden','true'); f.tabIndex=-1;
