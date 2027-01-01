@@ -28,6 +28,11 @@ function q(tbl){const st={tbl,f:[],op:'select'};
   return b;}
 global.sb={from:q};
 if(typeof global.window==='undefined')global.window={};global.window.HDMStale=global.window.HDMStale||{quiet:f=>f(),read(){},now:()=>Date.now()}; /* 2026-11-12 古い画面の上書き止め：試験では素通し */
+// 🔒人だけの印（HOLD）は DB より後ろで定義されているので、本物のコードをそのまま取り出して渡す（2027-01-01）
+const _full=src.join('\n');const _h0=_full.indexOf('const HOLD={');const _h1=_full.indexOf('/* ★2027-01-01 担当の仮',_h0);
+if(_h0<0||_h1<0){console.error('❌ HOLD が見つからない（試験を更新すること）');process.exit(2);}
+eval(_full.slice(_h0,_h1).replace('const HOLD={','global.HOLD={').replace('const HOLD_FREE=','global.HOLD_FREE='));HOLD.t=1;global.alert=()=>{};
+const edits=[];global.sb.rpc=async(f,a)=>{if(f==='task_hold_edit'){edits.push(a);Object.assign(store[a.p_task],a.p_patch);return{data:true,error:null};}return{data:null,error:{message:'x'}};};
 eval(helpers+'\nfunction dbLog(){}\nfunction _btAirportBus(p){return /空港/.test(String(p||""))}\nfunction _btOkPlace(){return false}\n'+dbSrc.replace('const DB = {','global.DB = {'));
 
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -93,9 +98,27 @@ async function caseLeg(){
   ok(writes.length===1&&writes[0].cols.join()==="メモ"&&S["d-R1"]["時間"]==="11:00"&&S["d-R1"]["確定"]==="フル"&&/^同意/.test(S["d-R1"]["約款"]),"送迎: 古い端末のメモ保存はメモだけ・時間/補償/約款は残る",{writes,row:S["d-R1"]});
 }
 
+// ---- C. 🔒人だけの印（4項目）----
+async function caseHold(){
+  DB._resIdx={};DB._base={};
+  const D='2026-10-22';
+  store={"w-7":{_id:"w-7",date:D,sort_order:0,"内容":"洗車","時間":"10:00","変更":"","内案":"","予約者":"","担当":"山田","確認":"false","メモ":"約束あり","予約番号":"",changed_json:"{}"}};
+  const A=await DB.fetchTasks(D);HOLD.map={"w-7":{task_id:"w-7",kind:"個別対応"}};const S=store["w-7"];
+  writes.length=0;edits.length=0;await DB.updateTaskFields("w-7",D,{assignee:"佐藤",timeChange:"15:00"});
+  ok(S["担当"]==="山田"&&S["変更"]===""&&!writes.length&&!edits.length,"🔒 確かめていない保存は、担当も時間も変えない",{writes,edits});
+  writes.length=0;await DB.upsertTasks(clone(A).map(t=>({...t,assignee:"",time:"08:00",assignedVehicle:"X1"})),D);
+  ok(S["担当"]==="山田"&&S["時間"]==="10:00"&&!writes.some(w=>w.op!=="insert"),"🔒 全行保存でも変わらない",writes);
+  writes.length=0;await DB.updateTaskFields("w-7",D,{done:true});
+  ok(writes.length===1&&writes[0].cols.join()==="確認","🔒 済は付けられる",writes);
+  writes.length=0;edits.length=0;HOLD.ok.add("w-7");await DB.updateTaskFields("w-7",D,{assignee:"佐藤"});HOLD.ok.delete("w-7");
+  ok(S["担当"]==="佐藤"&&edits.length===1&&!writes.length,"🔒 人が「はい」と答えた直しは、専用の入口で入る",{writes,edits});
+  HOLD.map=null;
+}
+
 (async()=>{
   await caseOther();
   await caseLeg();
+  await caseHold();
   console.log(`\nタスク保存の戻らない試験: ${pass}件OK / ${fail}件NG`);
   process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(2)});

@@ -314,6 +314,7 @@ function taskCard(x){
     +'<div class="r1"><span class="badge '+esc(t)+'">'+esc(typeLabel(t,x.customer))+'</span>'
     +(tm?'<span class="tm">'+esc(tm)+'</span>':'')+cust+nudgeB(x)+otaB+hdmB+(x.done?' <span style="color:#059669;font-weight:800;font-size:13px">✓済</span>':'')+mypLink(x)+jpay+'</div>'
     +'<div class="r2">'+veh+pl+(tid?'<span class="tchg" data-tid="'+tid+'"></span>':'')+'</div>'
+    +(HOLDMAP[x._id]?'<div class="holdb" style="margin-top:7px;padding:9px 11px;background:#9f1239;color:#fff;border-radius:8px;font-size:15px;font-weight:800;line-height:1.5">🔒 '+esc(HOLDMAP[x._id].kind||"個別対応")+(HOLDMAP[x._id].note?'<br>'+esc(HOLDMAP[x._id].note):'')+'</div>':'')   // ★2027-01-01 🔒人だけ（読むだけ）
     +fltRow(x)
     /* ★2026-11-24 nosh「全店共通」：予約の備考（bt_reservations.memo・サーバーで貸出/返却系だけ・##BCJ:除去済み）を黄色帯で表示（読むだけ） */
     +(String(x.rmemo||"").split("##BCJ:")[0].trim()?'<div class="rmemo" style="margin-top:7px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:13px;color:#78350f;white-space:pre-wrap;line-height:1.5">📝 備考：'+esc(String(x.rmemo).split("##BCJ:")[0].trim())+'</div>':'')
@@ -836,8 +837,13 @@ function renderShift(d){
   setContent(h);
 }
 
+// ★2027-01-01 🔒人だけの印（読むだけ・仕組みが無ければ何も出さない）
+var HOLDMAP={};
+function holdLoad(){fetch(SB+"/rest/v1/rpc/task_hold_staff",{method:"POST",headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},body:JSON.stringify({p_token:TOKEN})})
+  .then(function(r){return r.ok?r.json():[];}).then(function(l){var m={};(Array.isArray(l)?l:[]).forEach(function(h){m[h.task_id]=h;});if(JSON.stringify(m)!==JSON.stringify(HOLDMAP)){HOLDMAP=m;if(LASTD&&document.querySelector(".card"))render(LASTD);}}).catch(function(){});}
 function load(){
   if(!TOKEN){spkShowLogin();return;}
+  holdLoad();
   var ctrl=new AbortController();var to=setTimeout(function(){ctrl.abort();},15000);
   fetch(SB+"/rest/v1/rpc/bt_staff_view",{method:"POST",signal:ctrl.signal,
     headers:{"apikey":ANON,"Authorization":"Bearer "+ANON,"Content-Type":"application/json"},
@@ -1575,7 +1581,7 @@ a.myp{font-size:12px !important;padding:4px 9px !important;border-radius:8px !im
 .card .r2 .veh{font-size:16px !important;font-weight:700 !important;color:#14181F !important}
 .card:not(.open) .r1 .cust{font-size:12px !important;font-weight:500 !important;color:#5A6270}
 .card:not(.open) .r1>:not(.badge):not(.tm):not(.cust):not(.pk){display:none !important}
-.card:not(.open)>:not(.r1):not(.r2):not(.vcaution):not(.r3):not(.hdmrib){display:none !important}
+.card:not(.open)>:not(.r1):not(.r2):not(.vcaution):not(.holdb):not(.r3):not(.hdmrib){display:none !important}
 .card:not(.open) .r3{display:block !important;position:absolute;right:12px;top:50%;transform:translateY(-50%);margin:0 !important}
 .card:not(.open) .r3>*:not(.done){display:none !important}
 .card:not(.open) .r3 .abtn.done{min-height:40px !important;min-width:84px;padding:4px 12px !important;border-radius:10px !important}
