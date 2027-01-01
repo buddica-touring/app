@@ -19156,6 +19156,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
               </div>
               <AutoAll tasks={tasks} big={true} onTake={(t,who)=>takeAuto(t)(who)}/>
               <ShortCards tasks={tasks}/>
+              <DayCards tasks={tasks}/>
               {allSchedule.map(t=>{
                   const ppl=parseInt(t.people)||1;
                   const resolvedT=t.timeChange||t._ssTime||t.time||"--:--";
@@ -23236,6 +23237,19 @@ const AUTO={map:null,subs:new Set(),t:0,busy:false,emit:HOLD.emit,
   async load(){if(!sb||this.busy)return;this.busy=true;this.t=Date.now();try{const{data,error}=await sb.rpc("task_auto_list",{p_store:"tkm"});if(!error&&Array.isArray(data)){const m={};data.forEach(r=>{m[r.task_id]=r;});if(JSON.stringify(m)!==JSON.stringify(this.map)){this.map=m;this.emit();}}}catch(e){}finally{this.busy=false;}},
   of(t){if(!this.map||!t||t.done||(t.assignee&&String(t.assignee).trim())||HOLD.has(t._id))return null;const r=this.map[t._id];return r&&r.who?r:null;}};
 function useStore(S){const[,f]=useState(0);useEffect(()=>{S.subs.add(f);if(Date.now()-S.t>20000)S.load();const iv=setInterval(()=>{if(Date.now()-S.t>30000&&document.visibilityState==="visible")S.load();},10000);return()=>{S.subs.delete(f);clearInterval(iv);};},[]);}
+/* ★2027-01-01 当日のカード・変更依頼の案：専用の表 task_card を読むだけ（2分ごとにDBが作る）。タスクも依頼も変えない。決めるのは人。 */
+const CARD={list:null,subs:new Set(),t:0,busy:false,emit:HOLD.emit,
+  async load(){if(!sb||this.busy)return;this.busy=true;this.t=Date.now();try{const{data,error}=await sb.rpc("task_card_list",{p_store:"tkm"});if(!error&&Array.isArray(data)&&JSON.stringify(data)!==JSON.stringify(this.list)){this.list=data;this.emit();}}catch(e){}finally{this.busy=false;}}};
+function DayCards({tasks}){useStore(CARD);
+  if(!CARD.list||!CARD.list.length)return null;const by={};(tasks||[]).forEach(t=>{if(t&&t._id!=null)by[String(t._id)]=t;});
+  const L=CARD.list.filter(c=>by[String(c.task_id)]);if(!L.length)return null;
+  const KC={"変更の依頼":"#7c3aed","早め回収":"#9a3412","遅れ":"#b45309","急な休み":"#b91c1c"};
+  return <div style={{margin:8,display:"flex",flexDirection:"column",gap:6}}>{L.map((c,i)=>{const t=by[String(c.task_id)];const cd=(c.cand||[]).slice(0,4);
+    return <div key={i} style={{border:"2px solid "+(KC[c.kind]||"#475569"),background:"#fff",borderRadius:9,padding:"8px 12px",fontSize:13,lineHeight:1.6,color:"#1e293b"}}>
+      <div><span style={{color:"#fff",background:KC[c.kind]||"#475569",borderRadius:4,padding:"0 6px",fontSize:12,fontWeight:800}}>{c.kind}</span> <b>{c.time}</b> <span style={{fontSize:12}}>{(t.type||"")+" "+(t.place||"")}</span></div>
+      <div style={{fontSize:12}}>今の担当：<b>{c.now_who||"なし"}</b>{c.now_ok?" ✓ 行けます":""}</div>
+      {cd.length>0&&<div style={{fontSize:12}}>行ける人：{cd.map(x=><span key={x.who} style={{display:"inline-block",margin:"0 4px 2px 0",padding:"0 6px",border:"1px solid #cbd5e1",borderRadius:10}}>{x.who}<span style={{color:"#64748b"}}>（{x.n}件）</span></span>)}</div>}
+      <div style={{fontSize:12,color:"#475569"}}>{c.note}</div></div>;})}</div>;}
 /* ★2027-01-01 足りない時の案：専用の表 task_short を読むだけ（5分ごとにDBが作る）。タスクは変えない。どうするかは人が決める。 */
 const SHORT={list:null,subs:new Set(),t:0,busy:false,emit:HOLD.emit,
   async load(){if(!sb||this.busy)return;this.busy=true;this.t=Date.now();try{const{data,error}=await sb.rpc("task_short_list",{p_store:"tkm"});if(!error&&Array.isArray(data)&&JSON.stringify(data)!==JSON.stringify(this.list)){this.list=data;this.emit();}}catch(e){}finally{this.busy=false;}}};
@@ -25492,7 +25506,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.657-BT";
+const APP_VERSION="v1.0.658-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
