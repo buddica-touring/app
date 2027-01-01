@@ -19155,6 +19155,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
                 <span style={{fontSize:10,fontWeight:600,opacity:.7}}>{allSchedule.length}件{washList.length>0?" + 時間未定洗車"+washList.length+"件":""}</span>
               </div>
               <AutoAll tasks={tasks} big={true} onTake={(t,who)=>takeAuto(t)(who)}/>
+              <ShortCards tasks={tasks}/>
               {allSchedule.map(t=>{
                   const ppl=parseInt(t.people)||1;
                   const resolvedT=t.timeChange||t._ssTime||t.time||"--:--";
@@ -23235,6 +23236,23 @@ const AUTO={map:null,subs:new Set(),t:0,busy:false,emit:HOLD.emit,
   async load(){if(!sb||this.busy)return;this.busy=true;this.t=Date.now();try{const{data,error}=await sb.rpc("task_auto_list",{p_store:"tkm"});if(!error&&Array.isArray(data)){const m={};data.forEach(r=>{m[r.task_id]=r;});if(JSON.stringify(m)!==JSON.stringify(this.map)){this.map=m;this.emit();}}}catch(e){}finally{this.busy=false;}},
   of(t){if(!this.map||!t||t.done||(t.assignee&&String(t.assignee).trim())||HOLD.has(t._id))return null;const r=this.map[t._id];return r&&r.who?r:null;}};
 function useStore(S){const[,f]=useState(0);useEffect(()=>{S.subs.add(f);if(Date.now()-S.t>20000)S.load();const iv=setInterval(()=>{if(Date.now()-S.t>30000&&document.visibilityState==="visible")S.load();},10000);return()=>{S.subs.delete(f);clearInterval(iv);};},[]);}
+/* ★2027-01-01 足りない時の案：専用の表 task_short を読むだけ（5分ごとにDBが作る）。タスクは変えない。どうするかは人が決める。 */
+const SHORT={list:null,subs:new Set(),t:0,busy:false,emit:HOLD.emit,
+  async load(){if(!sb||this.busy)return;this.busy=true;this.t=Date.now();try{const{data,error}=await sb.rpc("task_short_list",{p_store:"tkm"});if(!error&&Array.isArray(data)&&JSON.stringify(data)!==JSON.stringify(this.list)){this.list=data;this.emit();}}catch(e){}finally{this.busy=false;}}};
+function ShortCards({tasks}){useStore(SHORT);const[open,setOpen]=useState(false);
+  if(!SHORT.list||!SHORT.list.length)return null;const by={};(tasks||[]).forEach(t=>{if(t&&t._id!=null)by[String(t._id)]=t;});
+  const L=SHORT.list.filter(c=>(c.task_ids||[]).some(i=>by[String(i)]));if(!L.length)return null;
+  const KC={"お届け":"#1d4ed8","回収":"#9a3412","人を増やす":"#b91c1c"};
+  return <div style={{margin:8,border:"2px solid #f59e0b",background:"#fffbeb",borderRadius:9}}>
+    <button onClick={()=>setOpen(o=>!o)} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",background:"none",border:"none",fontSize:14,fontWeight:800,color:"#78350f",cursor:"pointer"}}>💡 足りない時の案 {L.length}件 <span style={{fontSize:11,fontWeight:600}}>（同じ時刻のお届け・回収が行ける人より多い）{open?"▲":"▼"}</span></button>
+    {open&&<div style={{padding:"0 12px 10px"}}>{L.map((c,i)=>{const p=c.plan||{};const tips=[];if(p["30分早める"])tips.push("30分早めれば回る");if(p["1時間早める"])tips.push("1時間早めれば回る");if(c.kind==="お届け"&&!p["30分早める"]&&!p["1時間早める"])tips.push("早めても前の時間も埋まっている");
+      return <div key={i} style={{borderTop:i?"1px solid #fde68a":"none",padding:"8px 0",fontSize:13,lineHeight:1.6,color:"#422006"}}>
+        <div><b>{c.time}</b> <span style={{color:"#fff",background:KC[c.kind]||"#475569",borderRadius:4,padding:"0 6px",fontSize:12,fontWeight:800}}>{c.kind}</span> <span style={{fontSize:12}}>{c.n_tasks}件／行ける人{c.n_people}人</span></div>
+        <div style={{fontSize:12}}>{(c.task_ids||[]).map(id=>by[String(id)]).filter(Boolean).map(t=>(t.type||"")+" "+(t.timeChange||t.time||"")+" "+(t.place||"")).join("／")}</div>
+        {tips.length>0&&<div style={{fontSize:12,fontWeight:700,color:"#065f46"}}>{tips.join("・")}</div>}
+        <div style={{fontSize:12}}>{c.note}</div></div>;})}
+      <div style={{fontSize:11,color:"#92400e"}}>案だけです。タスクは変わっていません。お客様に時間のお願いをする時は、承諾をもらってから人が直してください。</div></div>}
+  </div>;}
 function AutoAll({tasks,onTake,big}){useStore(AUTO);useStore(HOLD);const L=(tasks||[]).map(t=>({t,a:AUTO.of(t)})).filter(x=>x.a);if(!L.length)return null;
   return <button onClick={async()=>{if(!window.confirm("この日の「仮」 "+L.length+"件を、担当として決めますか？\n（違う所は、先に直してから押してください）"))return;for(const x of L){try{await onTake(x.t,x.a.who);}catch(e){}}}} style={big?{display:"block",width:"calc(100% - 16px)",margin:8,padding:"11px",background:"#a5f3fc",color:"#083344",border:"1px solid #0e7490",borderRadius:8,fontSize:15,fontWeight:800,cursor:"pointer"}:{padding:"3px 10px",background:"#a5f3fc",color:"#083344",border:"1px solid #0e7490",borderRadius:6,fontSize:11,fontWeight:800,cursor:"pointer"}}>✅ この日の仮を決める（{L.length}件）</button>;}
 function AutoBadge({t,size,onTake,flat,members}){useStore(AUTO);const a=AUTO.of(t);if(!a)return null;const z=size||10;
@@ -25474,7 +25492,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.656-BT";
+const APP_VERSION="v1.0.657-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
