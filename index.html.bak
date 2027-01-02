@@ -23976,6 +23976,11 @@ function App(){
           const rl=rb==="HDM"?"HDM(HANDYMAN高松)":"BUDDICA",vl=vb==="HDM"?"HDM(HANDYMAN高松)":"BUDDICA";
           if(!window.confirm("⚠ ブランドが一致しません。\n\n予約: "+rl+"\n車両: "+_veh.name+"（"+vl+"運用車）\n\nHDMとBUDDICAは運用車両が分かれています。それでも配車しますか？"))return;
         }
+        // ★2027-01-02 クラス違いの付け替え確認（マサモリ様の件）：予約のクラスと違うクラスの車へ付け替える時だけ確認。同じクラスは素通し
+        const _rc=String(_res.vehicle||"").trim(),_vc=String(_veh.type||"").trim();
+        if(_rc&&_vc&&_rc!=="ZZ"&&_rc!==_vc){
+          if(!window.confirm("⚠ 予約のクラスと違う車です。\n\n予約のクラス: "+_rc+(_res.preferVc?"（希望: "+_res.preferVc+"）":"")+"\n付け替え先: "+(_veh.name||newVc)+"（"+_vc+"クラス）\n\nお客様の希望とずれたままになります。それでも付け替えますか？"))return;
+        }
       }
     }
     // ★ 配車解除の場合
@@ -25506,7 +25511,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.658-BT";
+const APP_VERSION="v1.0.659-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
