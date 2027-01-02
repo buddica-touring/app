@@ -4817,8 +4817,8 @@ function normBrand(b){const s=String(b||"").trim().toUpperCase();if(s==="HDM"||s
 function BrandBadge({brand,size}){const b=normBrand(brand);if(!b)return null;const st=b==="HDM"?{bg:"#1e3a8a",c:"#fff",t:"HDM"}:{bg:"#047857",c:"#fff",t:"BT"};const fs=size==="sm"?9:10;return <span title={b==="HDM"?"HANDYMAN高松 運用車":"BUDDICA 運用車"} style={{background:st.bg,color:st.c,padding:"1px 6px",borderRadius:4,fontSize:fs,fontWeight:800,letterSpacing:.3,lineHeight:1.4,display:"inline-block"}}>{st.t}</span>;}
 /* ★2026-08-08 お客様ページURL：じゃらん(HDM)はHANDYMANマイページ(my-tkm)/それ以外はBUDDICAご利用ガイド。
    ota不明時はwindow._resOtaMap[resvNo]で解決(バッジ用)。suffix例 "&ro=1"(スタッフ閲覧)/"&staff=1"。 */
-function custPageUrl(token,ota,suffix,brand){ if(!token)return""; const o=String(ota||""); const ou=o.toUpperCase(); const hdm=(String(brand||"").toUpperCase()==="HDM")||o.indexOf("じゃらん")>=0||o.indexOf("楽天")>=0||o.indexOf("スカイチケット")>=0||ou.indexOf("SKY")>=0||ou.indexOf("HANDYMAN")>=0; const base=hdm?"https://nosh2318.github.io/spk-task/my-tkm.html?t=":"https://buddica-touring.github.io/app/guide/?t="; return base+encodeURIComponent(token)+(suffix||""); }
-function custPageIsHdm(ota,brand){ const o=String(ota||""); const ou=o.toUpperCase(); return (String(brand||"").toUpperCase()==="HDM")||o.indexOf("じゃらん")>=0||o.indexOf("楽天")>=0||o.indexOf("スカイチケット")>=0||ou.indexOf("SKY")>=0||ou.indexOf("HANDYMAN")>=0; }
+function custPageUrl(token,ota,suffix,brand){ if(!token)return""; const o=String(ota||""); const ou=o.toUpperCase(); const hdm=(String(brand||"").toUpperCase()==="HDM")||(String(brand||"").toUpperCase()!=="BUDDICA"&&(o.indexOf("じゃらん")>=0||o.indexOf("楽天")>=0||o.indexOf("スカイチケット")>=0||ou.indexOf("SKY")>=0||ou.indexOf("HANDYMAN")>=0)); const base=hdm?"https://nosh2318.github.io/spk-task/my-tkm.html?t=":"https://buddica-touring.github.io/app/guide/?t="; return base+encodeURIComponent(token)+(suffix||""); }
+function custPageIsHdm(ota,brand){ const o=String(ota||""); const ou=o.toUpperCase(); return (String(brand||"").toUpperCase()==="HDM")||(String(brand||"").toUpperCase()!=="BUDDICA"&&(o.indexOf("じゃらん")>=0||o.indexOf("楽天")>=0||o.indexOf("スカイチケット")>=0||ou.indexOf("SKY")>=0||ou.indexOf("HANDYMAN")>=0)); }
 /* ★2026-10-10 表示名もブランドで分ける：BUDDICA=ご利用ガイド／HANDYMAN=マイページ */
 function custPageLabel(ota,brand){ return custPageIsHdm(ota,brand)?"マイページ":"ご利用ガイド"; }
 /* ★2026-10-14 OPシート(サマリー/マスター)：お客様用ガイド/マイページURLをコピーのみ(開かない・staff=1なし) */
@@ -20289,7 +20289,7 @@ function OPScreen({reservations,today,shifts,fleet,onFleetChange,onClose,onGoFle
           {rows.length===0&&<div style={{padding:30,textAlign:"center",color:"#94a3b8",fontSize:13}}>本日の対象予約（引渡し）はありません</div>}
           {rows.map(r=>{
             // ★2026-09-16 ブランド分岐: HDM(HANDYMAN高松/じゃらん)→my-tkm+HANDYMANブランド / BUDDICA→ご利用ガイド
-            const isHdm=(r.brand==="HDM")||String(r.ota||"").indexOf("じゃらん")>=0||String(r.ota||"").toUpperCase().indexOf("HANDYMAN")>=0;
+            const isHdm=(r.brand==="HDM")||(r.brand!=="BUDDICA"&&(String(r.ota||"").indexOf("じゃらん")>=0||String(r.ota||"").toUpperCase().indexOf("HANDYMAN")>=0));
             const url=isHdm?("https://nosh2318.github.io/spk-task/my-tkm.html?t="+r.token):(GB+"?t="+r.token);
             const st=gStat(r.id);
             const done=st.skip;
@@ -25511,7 +25511,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.659-BT";
+const APP_VERSION="v1.0.660-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
@@ -26616,7 +26616,7 @@ function LicenseSendListBT({sb}){
   const [open,setOpen]=React.useState(true);
   const [ver,setVer]=React.useState(0);
   const days=React.useMemo(()=>{const a=[];for(let i=0;i<=3;i++){const d=new Date();d.setDate(d.getDate()+i);a.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"));}return a;},[ver]);
-  const buildMsg=(r)=>{const cn=(r.name||"")+"様";const o=String(r.ota||"");const isHdm=o.indexOf("じゃらん")>=0||o.indexOf("楽天")>=0||o.indexOf("スカイチケット")>=0||o.toUpperCase().indexOf("SKY")>=0||o.toUpperCase().indexOf("HANDYMAN")>=0;const bn=isHdm?"HANDYMAN高松空港店":"BUDDICA TOURING";const pg=isHdm?"マイページ":"ご利用ガイド";const url=r.mytoken?custPageUrl(r.mytoken,r.ota,""):(isHdm?"https://nosh2318.github.io/spk-task/my-tkm.html":"https://buddica-touring.github.io/app/guide/");return "この度は"+bn+"をご利用頂きまして誠にありがとうございます。\n\n【"+bn+"】ご出発前に 運転免許証のご提出をお願いいたします。\n"+cn+"\n運転される方 全員分の運転免許証（表面）を、下記"+pg+"からご登録ください（アプリ不要・スマホで撮影→送信）。\n"+url+"\n※ご提出が確認できない場合、当日の貸渡ができないことがございます。ご協力をお願いいたします。";};
+  const buildMsg=(r)=>{const cn=(r.name||"")+"様";const o=String(r.ota||"");const isHdm=r.brand==="HDM"||(r.brand!=="BUDDICA"&&(o.indexOf("じゃらん")>=0||o.indexOf("楽天")>=0||o.indexOf("スカイチケット")>=0||o.toUpperCase().indexOf("SKY")>=0||o.toUpperCase().indexOf("HANDYMAN")>=0));const bn=isHdm?"HANDYMAN高松空港店":"BUDDICA TOURING";const pg=isHdm?"マイページ":"ご利用ガイド";const url=r.mytoken?custPageUrl(r.mytoken,r.ota,"",r.brand):(isHdm?"https://nosh2318.github.io/spk-task/my-tkm.html":"https://buddica-touring.github.io/app/guide/");return "この度は"+bn+"をご利用頂きまして誠にありがとうございます。\n\n【"+bn+"】ご出発前に 運転免許証のご提出をお願いいたします。\n"+cn+"\n運転される方 全員分の運転免許証（表面）を、下記"+pg+"からご登録ください（アプリ不要・スマホで撮影→送信）。\n"+url+"\n※ご提出が確認できない場合、当日の貸渡ができないことがございます。ご協力をお願いいたします。";};
   const load=React.useCallback(async()=>{
     if(!sb)return;
     try{
@@ -26631,7 +26631,7 @@ function LicenseSendListBT({sb}){
         const{data:sd}=await sb.from("bt_line_sends").select("resv_no,status,action").eq("action","license_ack").in("resv_no",resvs);
         (sd||[]).forEach(s=>{if(s.status==="manual_done")ackSet.add(s.resv_no);});
       }
-      const all=alive.map(r=>({resv:r.id,name:r.name||"",date:r.start_date,time:r.start_time||"",mytoken:r.mypage_token||"",ota:r.ota||"",done:!!doneM[r.id],ack:ackSet.has(r.id)}));
+      const all=alive.map(r=>({resv:r.id,name:r.name||"",date:r.start_date,time:r.start_time||"",mytoken:r.mypage_token||"",brand:r.brand||"",ota:r.ota||"",done:!!doneM[r.id],ack:ackSet.has(r.id)}));
       setSubCnt(all.filter(r=>r.done).length);
       const unsub=all.filter(r=>!r.done).sort((a,b)=>{ if(a.ack!==b.ack)return a.ack?1:-1; return (a.date+" "+(a.time||"99")).localeCompare(b.date+" "+(b.time||"99")); });
       setRows(unsub);
