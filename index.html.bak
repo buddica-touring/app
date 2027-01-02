@@ -21937,8 +21937,8 @@ async function hdmTmplAliveResv(sb,sel){
   const jnow=new Date(Date.now()+9*3600*1000);
   const from=new Date(jnow.getTime()-14*86400*1000).toISOString().slice(0,10);
   // じゃらん・楽天とも 出発-14日以降・上限なし（事前決済＝予約後すぐ初動welcome+決済リンクを送る運用のため全未来を表示。じゃらんの遠い予約が窓外で漏れるのを解消 2026-09-25）
-  const jaRes=await sb.from("bt_reservations").select(sel).eq("ota","じゃらん").gte("start_date",from);
-  const rkRes=await sb.from("bt_reservations").select(sel).eq("ota","楽天").gte("start_date",from);
+  const jaRes=await sb.from("bt_reservations").select(sel).eq("ota","じゃらん").or("brand.is.null,brand.neq.BUDDICA").gte("start_date",from);
+  const rkRes=await sb.from("bt_reservations").select(sel).eq("ota","楽天").or("brand.is.null,brand.neq.BUDDICA").gte("start_date",from);
   const data=[...(jaRes.data||[]),...(rkRes.data||[])].sort((a,b)=>String(a.start_date||"").localeCompare(String(b.start_date||"")));
   return data.filter(r=>!/cancel|キャンセル/i.test(r.status||""));
 }
@@ -25511,7 +25511,7 @@ function VehicleRankingTab({vehicles,data,fleet,store,maintenance}){
   </div>;
 }
 
-const APP_VERSION="v1.0.660-BT";
+const APP_VERSION="v1.0.661-BT";
 // ★ バージョンチェック改修 (2026-05-07)
 // 旧ロジック: stored !== FIXED_OLD_VERSION → iOS PWA で古い app.js が返ると無限ループ
 // 新ロジック: stored !== APP_VERSION + 60秒クールダウンでループ完全防止
